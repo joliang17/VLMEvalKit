@@ -530,10 +530,12 @@ def run_local_mode(args):
     """Original evaluation mode with GPU/distributed support."""
     use_config, cfg = False, None
     if args.config is not None:
-        assert args.data is None and args.model is None, '--data and --model should not be set when using --config'
+        assert args.model is None, '--model should not be set when using --config'
         use_config, cfg = True, load(args.config)
         args.model = list(cfg['model'].keys())
-        args.data = list(cfg['data'].keys())
+        if args.data is None:
+            args.data = list(cfg.get('data', {}).keys())
+        assert len(args.data), '--data should be set or provided in the config file'
     else:
         assert len(args.data), '--data should be a list of data files'
 
@@ -603,9 +605,9 @@ def run_local_mode(args):
                 model_name=model_name,
             )
 
-        if use_config:
+        if use_config and args.mode != 'eval':
             model = build_model_from_config(cfg['model'], model_name, args.use_vllm)
-        elif args.base_url:
+        elif args.base_url and args.mode != 'eval':
             model_args = build_model_from_base_url(args)
             model_args['model'] = model_name
             model = LMDeployAPI(**model_args)
@@ -631,7 +633,7 @@ def run_local_mode(args):
                         status='pending',
                     )
 
-                if use_config:
+                if use_config and dataset_name in cfg.get('data', {}):
                     if WORLD_SIZE > 1:
                         if RANK == 0:
                             dataset = build_dataset_from_config(cfg['data'], dataset_name)

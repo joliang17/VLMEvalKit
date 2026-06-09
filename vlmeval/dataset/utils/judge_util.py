@@ -6,10 +6,14 @@ INTERNAL = os.environ.get('INTERNAL', 0)
 
 
 def build_judge(**kwargs):
-    from vlmeval.api import HFChatModel, OpenAIWrapper, SiliconFlowAPI
+    from vlmeval.api import HFChatModel, OpenAIWrapper, SiliconFlowAPI, TikTokAzureOpenAIJudge
     model = kwargs.pop('model', None)
+    provider = kwargs.pop('provider', None)
     kwargs.pop('nproc', None)
     load_env()
+    if provider in ['tiktok_azure', 'tiktok-azure', 'azure_tiktok']:
+        return TikTokAzureOpenAIJudge(model=model, **kwargs)
+
     LOCAL_LLM = os.environ.get('LOCAL_LLM', None)
     if LOCAL_LLM is None:
         model_map = {
