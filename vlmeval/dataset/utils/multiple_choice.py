@@ -1,3 +1,4 @@
+import os
 import os.path as osp
 import random as rd
 import re
@@ -373,18 +374,25 @@ def extract_answer_from_item(model, item, dataset_name=None):
         prompt = build_prompt(item['question'], option_str, item['prediction'])
     retry = 3
 
+    llm_only = os.environ.get('VLMEVAL_MCQ_LLM_ONLY', '').lower() in {'1', 'true', 'yes'}
     if dataset_name is not None and 'LEGO' in dataset_name:
         ret = can_infer_lego(item['prediction'], item['question_type'], choices)
     else:
         ret = can_infer(item['prediction'], choices)
-    if ret:
+    if ret and not llm_only:
         return dict(opt=ret, log=item['prediction'])
     if model is None:
         return dict(opt='Z', log='Failed in Prefetch, no GPT-based answer matching under `exact_matching` policy.')
 
+    attempt_logs = []
+    max_retry = retry
     while retry:
+        attempt = max_retry - retry + 1
         ans = model.generate(prompt)
         if 'Failed to obtain answer via API' in ans:
+            attempt_logs.append(
+                f'Attempt {attempt}: API failure; raw response: {ans}; valid choices: {set(choices)}'
+            )
             logger.warning('GPT API failed to answer. ')
         else:
             if dataset_name is not None and 'LEGO' in dataset_name:
@@ -394,6 +402,9 @@ def extract_answer_from_item(model, item, dataset_name=None):
             if ret:
                 return dict(opt=ret, log=ans)
             else:
+                attempt_logs.append(
+                    f'Attempt {attempt}: failed to parse option; raw response: {ans}; valid choices: {set(choices)}'
+                )
                 logger.warning(
                     f'Failed to in infer: prediction is {ans}, choice labels are {set(choices)}'
                     f', Answer is {item["answer"]}' if "answer" in item else ""
@@ -402,7 +413,14 @@ def extract_answer_from_item(model, item, dataset_name=None):
 
         if retry == 0:
             options = list(choices) + ['Z'] if 'Z' not in choices else []
-            return dict(opt=rd.choice(options), log='Failed to predict, thus randomly generate one. ')
+            fallback = rd.choice(options)
+            log = (
+                f'Failed to predict after {max_retry} attempts; '
+                f'randomly generated fallback option: {fallback}. '
+            )
+            if attempt_logs:
+                log += '\n' + '\n'.join(attempt_logs)
+            return dict(opt=fallback, log=log)
 
 
 # For Circular Evaluation

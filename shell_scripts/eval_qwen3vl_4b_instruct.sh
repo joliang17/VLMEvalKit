@@ -11,7 +11,7 @@ MODEL="${MODEL:-Qwen3-VL-4B-Instruct}"
 DATASETS="${DATASETS:-BLINK MMStar}"
 WORK_DIR="${WORK_DIR:-${REPO_ROOT}/outputs/qwen3vl_4b_instruct}"
 MODE="${MODE:-all}"
-NPROC_PER_NODE="${NPROC_PER_NODE:-$(nvidia-smi --list-gpus 2>/dev/null | wc -l)}"
+NPROC_PER_NODE="${NPROC_PER_NODE:-1}"
 
 USE_TIKTOK_JUDGE="${USE_TIKTOK_JUDGE:-1}"
 JUDGE_MODEL="${JUDGE_MODEL:-gpt-5.4-mini-2026-03-17}"
@@ -28,6 +28,8 @@ export HF_XET_CACHE="${HF_XET_CACHE:-${CACHE_ROOT}/xet}"
 export XDG_CACHE_HOME="${XDG_CACHE_HOME:-${CACHE_ROOT}}"
 export KEY_CONF
 export PYTHONPATH="${REPO_ROOT}:${PYTHONPATH:-}"
+export CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES:-0}"
+export VLLM_USE_V1="${VLLM_USE_V1:-0}"
 
 if [[ -f "${KEY_CONF}" ]]; then
   set -a

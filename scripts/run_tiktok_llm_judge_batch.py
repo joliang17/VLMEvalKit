@@ -66,6 +66,34 @@ def detect_gpus():
         return []
 
 
+def validate_gpu_pool(gpus):
+    if not gpus:
+        return ['']
+    seen = set()
+    duplicates = []
+    for gpu in gpus:
+        if gpu in seen:
+            duplicates.append(gpu)
+        seen.add(gpu)
+    if duplicates:
+        raise SystemExit(f'GPU_IDS contains duplicate entries: {",".join(duplicates)}')
+    return gpus
+
+
+def describe_infer_schedule(model_names, gpus):
+    if gpus == ['']:
+        return 'no explicit GPU binding'
+    first_wave = [
+        f'{model_name}->gpu{gpus[offset]}'
+        for offset, model_name in enumerate(model_names[:len(gpus)])
+    ]
+    queued = model_names[len(gpus):]
+    desc = 'first wave [' + ', '.join(first_wave) + ']'
+    if queued:
+        desc += ' queued [' + ', '.join(queued) + ']'
+    return desc
+
+
 @dataclass
 class Job:
     kind: str
@@ -162,9 +190,11 @@ def launch(job, base_env):
 
     job.log_file.parent.mkdir(parents=True, exist_ok=True)
     log_handle = job.log_file.open('w', encoding='utf-8')
-    print(f'[{job.kind}] start {job.model_name} gpu={job.gpu_id or "-"}')
-    print(f'[{job.kind}] log: {job.log_file}')
-    print(f'[{job.kind}] cmd: {shell_join(job.cmd)}')
+    cuda_visible = env.get('CUDA_VISIBLE_DEVICES', '')
+    print(f'[{job.kind}] start {job.model_name} gpu={job.gpu_id or "-"}', flush=True)
+    print(f'[{job.kind}] CUDA_VISIBLE_DEVICES={cuda_visible!r}', flush=True)
+    print(f'[{job.kind}] log: {job.log_file}', flush=True)
+    print(f'[{job.kind}] cmd: {shell_join(job.cmd)}', flush=True)
     job.process = subprocess.Popen(
         job.cmd,
         cwd=str(REPO_ROOT),
@@ -181,6 +211,18 @@ def close_job(job):
         job.process._vlmeval_log_handle.close()
 
 
+def print_batch_setup(model_names, datasets, gpus, work_dir, logs_dir, max_eval_jobs):
+    print('Batch scheduler setup', flush=True)
+    print(f'  models:          {",".join(model_names)}', flush=True)
+    print(f'  datasets:        {",".join(datasets)}', flush=True)
+    print(f'  gpu pool:        {",".join(gpus) if gpus != [""] else "-"}', flush=True)
+    print(f'  infer workers:   {len(gpus) if gpus != [""] else 1}', flush=True)
+    print(f'  eval workers:    {max_eval_jobs}', flush=True)
+    print(f'  work dir:        {work_dir}', flush=True)
+    print(f'  logs dir:        {logs_dir}', flush=True)
+    print(f'  infer schedule:  {describe_infer_schedule(model_names, gpus)}', flush=True)
+
+
 def main():
     model_paths = split_list(os.environ.get('MODEL_PATHS'))
     datasets = split_list(os.environ.get('DATASETS'))
@@ -195,9 +237,7 @@ def main():
     if not model_names:
         model_names = [safe_name(path) for path in model_paths]
 
-    gpus = split_list(os.environ.get('GPU_IDS')) or detect_gpus()
-    if not gpus:
-        gpus = ['']
+    gpus = validate_gpu_pool(split_list(os.environ.get('GPU_IDS')) or detect_gpus())
 
     work_dir = Path(os.environ.get('WORK_DIR', REPO_ROOT / 'outputs' / 'tiktok_llm_judge_batch')).resolve()
     logs_dir = work_dir / 'batch_logs'
@@ -235,14 +275,26 @@ def main():
         ))
     eval_by_model = {job.model_name: job for job in eval_queue}
 
+    print_batch_setup(model_names, datasets, gpus, work_dir, logs_dir, max_eval_jobs)
+
     if dry_run:
-        print(f'work_dir={work_dir}')
-        print(f'gpus={gpus}')
-        print(f'max_eval_jobs={max_eval_jobs}')
-        for job in infer_queue:
-            print(f'[dry-run infer] {job.model_name}: {shell_join(job.cmd)}')
+        available_gpus = list(gpus)
+        for idx, job in enumerate(infer_queue):
+            gpu_id = available_gpus.pop(0)
+            available_gpus.append(gpu_id)
+            if idx < len(gpus):
+                cuda_visible = repr(gpu_id)
+                wait_note = ''
+            else:
+                cuda_visible = '<next-free-gpu>'
+                wait_note = ' after a GPU is freed'
+            print(
+                f'[dry-run infer] {job.model_name}: '
+                f'CUDA_VISIBLE_DEVICES={cuda_visible}{wait_note} {shell_join(job.cmd)}',
+                flush=True,
+            )
         for job in eval_queue:
-            print(f'[dry-run eval] {job.model_name}: CUDA_VISIBLE_DEVICES="" {shell_join(job.cmd)}')
+            print(f'[dry-run eval] {job.model_name}: CUDA_VISIBLE_DEVICES="" {shell_join(job.cmd)}', flush=True)
         return
 
     available_gpus = list(gpus)
@@ -269,11 +321,15 @@ def main():
             running_infer.remove(job)
             available_gpus.append(job.gpu_id)
             if ret == 0:
-                print(f'[infer] done {job.model_name}')
+                print(f'[infer] done {job.model_name} gpu={job.gpu_id or "-"}', flush=True)
                 ready_eval.append(eval_by_model[job.model_name])
                 completed.append(job)
             else:
-                print(f'[infer] failed {job.model_name}, rc={ret}, log={job.log_file}', file=sys.stderr)
+                print(
+                    f'[infer] failed {job.model_name}, gpu={job.gpu_id or "-"}, rc={ret}, log={job.log_file}',
+                    file=sys.stderr,
+                    flush=True,
+                )
                 failed.append(job)
 
         while ready_eval and len(running_eval) < max_eval_jobs:
@@ -289,20 +345,20 @@ def main():
             close_job(job)
             running_eval.remove(job)
             if ret == 0:
-                print(f'[eval] done {job.model_name}')
+                print(f'[eval] done {job.model_name}', flush=True)
                 completed.append(job)
             else:
-                print(f'[eval] failed {job.model_name}, rc={ret}, log={job.log_file}', file=sys.stderr)
+                print(f'[eval] failed {job.model_name}, rc={ret}, log={job.log_file}', file=sys.stderr, flush=True)
                 failed.append(job)
 
         if infer_queue or running_infer or ready_eval or running_eval:
             time.sleep(poll_interval)
 
-    print('\nBatch summary')
-    print(f'  completed jobs: {len(completed)}')
-    print(f'  failed jobs:    {len(failed)}')
+    print('\nBatch summary', flush=True)
+    print(f'  completed jobs: {len(completed)}', flush=True)
+    print(f'  failed jobs:    {len(failed)}', flush=True)
     for job in failed:
-        print(f'  failed: {job.kind} {job.model_name} rc={job.returncode} log={job.log_file}')
+        print(f'  failed: {job.kind} {job.model_name} rc={job.returncode} log={job.log_file}', flush=True)
     if failed:
         raise SystemExit(1)
 

@@ -2,6 +2,7 @@ from __future__ import annotations
 import logging
 import os
 import warnings
+from contextlib import contextmanager
 
 import torch
 
@@ -10,6 +11,40 @@ from ..base import BaseModel
 from .prompt import Qwen3VLPromptMixin
 
 VLLM_MAX_IMAGE_INPUT_NUM = 24
+
+TORCHRUN_ENV_KEYS = (
+    'RANK',
+    'WORLD_SIZE',
+    'LOCAL_RANK',
+    'LOCAL_WORLD_SIZE',
+    'GROUP_RANK',
+    'GROUP_WORLD_SIZE',
+    'ROLE_RANK',
+    'ROLE_WORLD_SIZE',
+    'MASTER_ADDR',
+    'MASTER_PORT',
+    'TORCHELASTIC_RUN_ID',
+)
+VLLM_ENV_OVERRIDES = {
+    'VLLM_HOST_IP': '127.0.0.1',
+}
+
+
+@contextmanager
+def without_torchrun_env():
+    saved_keys = set(TORCHRUN_ENV_KEYS) | set(VLLM_ENV_OVERRIDES)
+    saved = {key: os.environ.get(key) for key in saved_keys}
+    for key in TORCHRUN_ENV_KEYS:
+        os.environ.pop(key, None)
+    os.environ.update(VLLM_ENV_OVERRIDES)
+    try:
+        yield
+    finally:
+        for key, value in saved.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
 
 
 def is_moe_model(model_path: str) -> bool:
@@ -139,16 +174,17 @@ class Qwen3VLChat(Qwen3VLPromptMixin, BaseModel):
                 limit_mm = {"image": 3, "video": 3, "audio": 3}
             else:
                 limit_mm = {"image": self.limit_mm_per_prompt}
-            self.llm = LLM(
-                model=self.model_path,
-                max_num_seqs=8,
-                limit_mm_per_prompt=limit_mm,
-                tensor_parallel_size=tp_size,
-                enable_expert_parallel=enable_expert_parallel,
-                seed=0,
-                gpu_memory_utilization=kwargs.get("gpu_utils", 0.9),
-                trust_remote_code=True,
-            )
+            with without_torchrun_env():
+                self.llm = LLM(
+                    model=self.model_path,
+                    max_num_seqs=8,
+                    limit_mm_per_prompt=limit_mm,
+                    tensor_parallel_size=tp_size,
+                    enable_expert_parallel=enable_expert_parallel,
+                    seed=0,
+                    gpu_memory_utilization=kwargs.get("gpu_utils", 0.9),
+                    trust_remote_code=True,
+                )
         else:
             if listinstr(['omni'], model_path.lower()):
                 self.model = Qwen3OmniMoeForConditionalGeneration.from_pretrained(

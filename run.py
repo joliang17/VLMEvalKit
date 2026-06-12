@@ -36,7 +36,7 @@ LOCAL_WORLD_SIZE = int(os.environ.get("LOCAL_WORLD_SIZE", 1))
 LOCAL_RANK = int(os.environ.get("LOCAL_RANK", 1))
 
 GPU_LIST = get_gpu_list()
-if LOCAL_WORLD_SIZE > 1 and len(GPU_LIST):
+if __name__ != '__mp_main__' and LOCAL_WORLD_SIZE > 1 and len(GPU_LIST):
     NGPU = len(GPU_LIST)
     assert NGPU >= LOCAL_WORLD_SIZE, "The number of processes should be less than or equal to the number of GPUs"
     GPU_PER_PROC = NGPU // LOCAL_WORLD_SIZE
