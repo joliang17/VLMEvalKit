@@ -4,8 +4,9 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${REPO_ROOT}"
 
-CACHE_ROOT="${CACHE_ROOT:-/mnt/bn/algo-masp-nas-arnold2/yijunliang/project/cache}"
-UNSUP_ROOT="${UNSUP_ROOT:-/mnt/bn/algo-masp-nas-arnold2/yijunliang/project/opsd/unsup-opsd}"
+OPSD_ROOT="${OPSD_ROOT:-$(cd "${REPO_ROOT}/.." && pwd)}"
+CACHE_ROOT="${CACHE_ROOT:-${OPSD_ROOT}/../cache}"
+UNSUP_ROOT="${UNSUP_ROOT:-${OPSD_ROOT}/unsup-opsd}"
 TRAIN_RUN_DIR="${TRAIN_RUN_DIR:-${UNSUP_ROOT}/work_dirs/opsd_vlm/qwen3vl4b_1epochs_lr1e5_bs4_fixteach_aug_open-mm-reasoner-74k@virl39k_8gpu}"
 CKPT_ROOT="${CKPT_ROOT:-${TRAIN_RUN_DIR}/Qwen3-VL-4B-Instruct-diagnostics}"
 MERGE_SCRIPT="${MERGE_SCRIPT:-${UNSUP_ROOT}/eval/merge.py}"
@@ -20,7 +21,7 @@ export HUGGINGFACE_HUB_CACHE="${HUGGINGFACE_HUB_CACHE:-${CACHE_ROOT}/transformer
 export TRANSFORMERS_CACHE="${TRANSFORMERS_CACHE:-${CACHE_ROOT}/transformers}"
 export HF_XET_CACHE="${HF_XET_CACHE:-${CACHE_ROOT}/xet}"
 export XDG_CACHE_HOME="${XDG_CACHE_HOME:-${CACHE_ROOT}}"
-export KEY_CONF="${KEY_CONF:-/mnt/bn/algo-masp-nas-arnold2/yijunliang/project/opsd/config/key.conf}"
+export KEY_CONF="${KEY_CONF:-${OPSD_ROOT}/config/key.conf}"
 export PYTHONPATH="${REPO_ROOT}:${PYTHONPATH:-}"
 
 DATASETS="${DATASETS:-BLINK MMStar}"

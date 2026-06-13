@@ -38,7 +38,7 @@ from vlmeval.smp.vlm import build_option_str  # noqa: E402
 from vlmeval.utils import can_infer, can_infer_lego  # noqa: E402
 
 
-DEFAULT_KEY_CONF = "/mnt/bn/algo-masp-nas-arnold2/yijunliang/project/opsd/config/key.conf"
+DEFAULT_KEY_CONF = str((REPO_ROOT.parent / "config" / "key.conf").resolve())
 DEFAULT_API_VERSION = "2024-02-01"
 DEFAULT_JUDGE_MODEL = "gpt-5.4-mini-2026-03-17"
 DEFAULT_SYNC_ENDPOINT = "https://aidp-i18ntt-sg.byteintl.net/api/modelhub/online/v2/crawl"

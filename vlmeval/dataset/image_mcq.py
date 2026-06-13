@@ -19,6 +19,24 @@ from vlmeval.smp import (LMUDataRoot, download_file, dump, file_size, get_cache_
 from .image_base import ImageBaseDataset
 from .utils import DEBUG_MESSAGE, build_judge
 
+
+def _build_mcq_judge_or_none(judge_kwargs):
+    model_name = judge_kwargs.get('model', 'exact_matching')
+    if model_name == 'exact_matching':
+        return None
+
+    model = build_judge(**judge_kwargs)
+    if model.working():
+        return model
+
+    message = 'OPENAI API is not working properly, will use exact matching for evaluation'
+    if os.environ.get('VLMEVAL_REQUIRE_WORKING_JUDGE', '').lower() in {'1', 'true', 'yes'}:
+        raise RuntimeError(f'{message}. {DEBUG_MESSAGE}')
+    warnings.warn(message)
+    warnings.warn(DEBUG_MESSAGE)
+    return None
+
+
 MMMB_URLS = {
     'MMMB_ar': 'https://huggingface.co/datasets/AIDC-AI/Parrot-dataset/resolve/main/mmmb/mmmb_ar.tsv',
     'MMMB_cn': 'https://huggingface.co/datasets/AIDC-AI/Parrot-dataset/resolve/main/mmmb/mmmb_cn.tsv',
@@ -277,14 +295,7 @@ class ImageMCQDataset(ImageBaseDataset):
         name_str_map = {'chatgpt-0125': 'openai', 'gpt-4-0125': 'gpt4'}
         name_str = name_str_map[model] if model in name_str_map else model
 
-        if model == 'exact_matching':
-            model = None
-        else:
-            model = build_judge(**judge_kwargs)
-            if not model.working():
-                warnings.warn('OPENAI API is not working properly, will use exact matching for evaluation')
-                warnings.warn(DEBUG_MESSAGE)
-                model = None
+        model = _build_mcq_judge_or_none(judge_kwargs)
 
         result_file = get_intermediate_file_path(eval_file, f'_{name_str}_result', 'pkl')
 
@@ -843,14 +854,7 @@ class GMAIMMBenchDataset(ImageMCQDataset):
         name_str_map = {'chatgpt-0125': 'openai', 'gpt-4-0125': 'gpt4'}
         name_str = name_str_map[model] if model in name_str_map else model
 
-        if model == 'exact_matching':
-            model = None
-        else:
-            model = build_judge(**judge_kwargs)
-            if not model.working():
-                warnings.warn('OPENAI API is not working properly, will use exact matching for evaluation')
-                warnings.warn(DEBUG_MESSAGE)
-                model = None
+        model = _build_mcq_judge_or_none(judge_kwargs)
 
         result_file = eval_file.replace(f'.{suffix}', f'_{name_str}_result.pkl')
 
@@ -1224,13 +1228,7 @@ class CVBench(ImageMCQDataset):
 
         model_name = judge_kwargs.get("model", "extract_matching")
 
-        if model_name == "exact_matching":
-            model = None
-        else:
-            model = build_judge(**judge_kwargs)
-            if not model.working():
-                warnings.warn(DEBUG_MESSAGE)
-                model = None
+        model = _build_mcq_judge_or_none(judge_kwargs)
 
         result_file = get_intermediate_file_path(eval_file, f"_{model_name}_result", "pkl")
 
@@ -1317,14 +1315,7 @@ class HRBenchDataset(ImageMCQDataset):
         name_str_map = {'chatgpt-0125': 'openai', 'gpt-4-0125': 'gpt4'}
         name_str = name_str_map[model] if model in name_str_map else model
 
-        if model == 'exact_matching':
-            model = None
-        else:
-            model = build_judge(**judge_kwargs)
-            if not model.working():
-                warnings.warn('OPENAI API is not working properly, will use exact matching for evaluation')
-                warnings.warn(DEBUG_MESSAGE)
-                model = None
+        model = _build_mcq_judge_or_none(judge_kwargs)
 
         result_file = get_intermediate_file_path(eval_file, f'_{name_str}_result', 'pkl')
 
@@ -1498,14 +1489,7 @@ class WeMath(ImageBaseDataset):
         name_str_map = {'gpt-4-0125': 'gpt4', 'gpt-4-turbo': 'gpt4-turbo', 'gpt-4o-mini': 'gpt4o-mini'}
         name_str = name_str_map[model] if model in name_str_map else model
 
-        if model == 'exact_matching':
-            model = None
-        else:
-            model = build_judge(**judge_kwargs)
-            if not model.working():
-                warnings.warn('OPENAI API is not working properly, will use exact matching for evaluation')
-                warnings.warn(DEBUG_MESSAGE)
-                model = None
+        model = _build_mcq_judge_or_none(judge_kwargs)
 
         storage = get_intermediate_file_path(eval_file, f'_{name_str}')
         nproc = judge_kwargs.pop('nproc', 4)
@@ -1747,14 +1731,7 @@ class VisualPuzzles(ImageMCQDataset):
         name_str_map = {'gpt-4-0125': 'gpt4', 'gpt-4-turbo': 'gpt4-turbo', 'gpt-4o-mini': 'gpt4o-mini'}
         name_str = name_str_map[model] if model in name_str_map else model
 
-        if model == 'exact_matching':
-            model = None
-        else:
-            model = build_judge(**judge_kwargs)
-            if not model.working():
-                warnings.warn('OPENAI API is not working properly, will use exact matching for evaluation')
-                warnings.warn(DEBUG_MESSAGE)
-                model = None
+        model = _build_mcq_judge_or_none(judge_kwargs)
 
         storage = get_intermediate_file_path(eval_file, f'_{name_str}')
 
@@ -1832,14 +1809,7 @@ class PuzzleVQA(ImageMCQDataset):
         name_str_map = {'gpt-4-0125': 'gpt4', 'gpt-4-turbo': 'gpt4-turbo', 'gpt-4o-mini': 'gpt4o-mini'}
         name_str = name_str_map[model] if model in name_str_map else model
 
-        if model == 'exact_matching':
-            model = None
-        else:
-            model = build_judge(**judge_kwargs)
-            if not model.working():
-                warnings.warn('OPENAI API is not working properly, will use exact matching for evaluation')
-                warnings.warn(DEBUG_MESSAGE)
-                model = None
+        model = _build_mcq_judge_or_none(judge_kwargs)
 
         storage = get_intermediate_file_path(eval_file, f'_{name_str}')
         if osp.exists(storage):
@@ -1897,14 +1867,7 @@ class VisuLogic(ImageMCQDataset):
         name_str_map = {'gpt-4-0125': 'gpt4', 'gpt-4-turbo': 'gpt4-turbo', 'gpt-4o-mini': 'gpt4o-mini'}
         name_str = name_str_map[model] if model in name_str_map else model
 
-        if model == 'exact_matching':
-            model = None
-        else:
-            model = build_judge(**judge_kwargs)
-            if not model.working():
-                warnings.warn('OPENAI API is not working properly, will use exact matching for evaluation')
-                warnings.warn(DEBUG_MESSAGE)
-                model = None
+        model = _build_mcq_judge_or_none(judge_kwargs)
 
         storage = get_intermediate_file_path(eval_file, f'_{name_str}')
 
@@ -1970,14 +1933,7 @@ class TDBench(ImageMCQDataset):
         name_str_map = {'chatgpt-0125': 'openai', 'gpt-4-0125': 'gpt4', 'gpt-4o-mini': 'gpt4omini'}
         name_str = name_str_map[model] if model in name_str_map else model
 
-        if model == 'exact_matching':
-            model = None
-        else:
-            model = build_judge(**judge_kwargs)
-            if not model.working():
-                warnings.warn('OPENAI API is not working properly, will use exact matching for evaluation')
-                warnings.warn(DEBUG_MESSAGE)
-                model = None
+        model = _build_mcq_judge_or_none(judge_kwargs)
 
         result_file = get_intermediate_file_path(eval_file, f'_{name_str}_result', 'pkl')
 
@@ -2171,17 +2127,10 @@ class XLRSBench(ImageMCQDataset):
         task_stats = {}
         micro_metric = {'correct': 0, 'total': 0}
 
-        model = judge_kwargs.get('model', 'exact_matching')
-        if model == 'exact_matching':
-            model = None
-        else:
-            model = build_judge(**judge_kwargs)
-            if not model.working():
-                warnings.warn('OPENAI API is not working properly, will use exact matching for evaluation')
-                warnings.warn(DEBUG_MESSAGE)
-                model = None
+        model_name = judge_kwargs.get('model', 'exact_matching')
+        model = _build_mcq_judge_or_none(judge_kwargs)
 
-        result_file = get_intermediate_file_path(eval_file, f'_{model}_result', 'pkl')
+        result_file = get_intermediate_file_path(eval_file, f'_{model_name}_result', 'pkl')
         ans = {}
         if osp.exists(result_file):
             ans = load(result_file)
@@ -2667,14 +2616,7 @@ class _3DSRBench(ImageMCQDataset):
         name_str_map = {'chatgpt-0125': 'openai', 'gpt-4-0125': 'gpt4'}
         name_str = name_str_map[model] if model in name_str_map else model
 
-        if model == 'exact_matching':
-            model = None
-        else:
-            model = build_judge(**judge_kwargs)
-            if not model.working():
-                warnings.warn('OPENAI API is not working properly, will use exact matching for evaluation')
-                warnings.warn(DEBUG_MESSAGE)
-                model = None
+        model = _build_mcq_judge_or_none(judge_kwargs)
 
         result_file = get_intermediate_file_path(eval_file, f'_{name_str}_result', 'pkl')
 
@@ -2839,14 +2781,7 @@ class AffordanceDataset(ImageMCQDataset):
         name_str_map = {'chatgpt-0125': 'openai', 'gpt-4-0125': 'gpt4'}
         name_str = name_str_map[model] if model in name_str_map else model
 
-        if model == 'exact_matching':
-            model = None
-        else:
-            model = build_judge(**judge_kwargs)
-            if not model.working():
-                warnings.warn('OPENAI API is not working properly, will use exact matching for evaluation')
-                warnings.warn(DEBUG_MESSAGE)
-                model = None
+        model = _build_mcq_judge_or_none(judge_kwargs)
 
         try:
             df = pd.read_excel(eval_file)
@@ -3212,13 +3147,7 @@ class TopViewRS(ImageMCQDataset):
         name_str_map = {'chatgpt-0125': 'openai', 'gpt-4-0125': 'gpt4'}
         name_str = name_str_map[model] if model in name_str_map else model
 
-        if model == 'exact_matching':
-            model = None
-        else:
-            model = build_judge(**judge_kwargs)
-            if not model.working():
-                warnings.warn('OPENAI API is not working properly, will use exact matching for evaluation')
-                model = None
+        model = _build_mcq_judge_or_none(judge_kwargs)
 
         result_file = eval_file.replace(f'.{suffix}', f'_{name_str}_result.pkl')
 

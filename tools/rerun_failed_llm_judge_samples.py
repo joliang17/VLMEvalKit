@@ -37,7 +37,8 @@ def rel(path: Path) -> str:
 
 
 def load_key_conf(env: dict[str, str]) -> None:
-    conf = Path(env.get("KEY_CONF", "/mnt/bn/algo-masp-nas-arnold2/yijunliang/project/opsd/config/key.conf"))
+    default_conf = REPO_ROOT.parent / "config" / "key.conf"
+    conf = Path(env.get("KEY_CONF", str(default_conf)))
     if not conf.exists():
         return
     for raw in conf.read_text(encoding="utf-8").splitlines():

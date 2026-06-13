@@ -4,7 +4,8 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${REPO_ROOT}"
 
-CACHE_ROOT="${CACHE_ROOT:-/mnt/bn/algo-masp-nas-arnold2/yijunliang/project/cache}"
+OPSD_ROOT="${OPSD_ROOT:-$(cd "${REPO_ROOT}/.." && pwd)}"
+CACHE_ROOT="${CACHE_ROOT:-${OPSD_ROOT}/../cache}"
 export LMUData="${LMUData:-${CACHE_ROOT}/simple-mmeval/datasets}"
 export HF_HOME="${HF_HOME:-${CACHE_ROOT}}"
 export HF_HUB_CACHE="${HF_HUB_CACHE:-${CACHE_ROOT}/transformers}"

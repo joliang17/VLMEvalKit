@@ -17,7 +17,7 @@ GPU_IDS=0,1 CKPT_MODE=latest USE_TIKTOK_JUDGE=1 shell_scripts/eval_qwen3vl4b_tra
 ```
 
 - Use `DRY_RUN=1` with either script to inspect merge, inference, and judging commands before launching long jobs.
-- Keep `KEY_CONF` pointed at `/mnt/bn/algo-masp-nas-arnold2/yijunliang/project/opsd/config/key.conf` unless a different credential file is explicitly requested.
+- Keep `KEY_CONF` pointed at `${OPSD_ROOT}/config/key.conf` unless a different credential file is explicitly requested.
 - Use normal VLMEvalKit matching/scoring by default. In practice this means running the normal `run.py --mode all` or `run.py --mode eval` path with direct extraction/prefetch enabled where supported, and Azure API judging only when the benchmark's normal evaluator needs GPT-style matching.
 - Do not run LLM-only judging (`tools/run_llm_only_eval.py` or `*_llm_only*` outputs) unless explicitly requested.
 - When normal matching needs an API judge, use the TikTok Azure provider:

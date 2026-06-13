@@ -4,8 +4,9 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${REPO_ROOT}"
 
-CACHE_ROOT="${CACHE_ROOT:-/mnt/bn/algo-masp-nas-arnold2/yijunliang/project/cache}"
-UNSUP_ROOT="${UNSUP_ROOT:-/mnt/bn/algo-masp-nas-arnold2/yijunliang/project/opsd/unsup-opsd}"
+OPSD_ROOT="${OPSD_ROOT:-$(cd "${REPO_ROOT}/.." && pwd)}"
+CACHE_ROOT="${CACHE_ROOT:-${OPSD_ROOT}/../cache}"
+UNSUP_ROOT="${UNSUP_ROOT:-${OPSD_ROOT}/unsup-opsd}"
 CKPT_PATH="${CKPT_PATH:-${UNSUP_ROOT}/work_dirs/opsd_vlm/qwen25vl3b_1epochs_lr1e5_bs2_acc4_maxlen4096_fixteach_aug_open-mm-finereason-40k/Qwen2.5-VL-3B-Instruct/checkpoint-469}"
 MERGED_MODEL_PATH="${MERGED_MODEL_PATH:-${CKPT_PATH}-merged}"
 WORK_DIR="${WORK_DIR:-${REPO_ROOT}/outputs/qwen25vl3b_ckpt469_blink_mmstar}"

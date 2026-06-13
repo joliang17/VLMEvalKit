@@ -12,7 +12,7 @@ logger = get_logger(__name__)
 DEFAULT_MODEL = 'gpt-5.4-mini-2026-03-17'
 DEFAULT_API_VERSION = '2024-02-01'
 DEFAULT_ENDPOINT = 'https://aidp-i18ntt-sg.byteintl.net/api/modelhub/online/v2/crawl'
-DEFAULT_KEY_CONF = '/mnt/bn/algo-masp-nas-arnold2/yijunliang/project/opsd/config/key.conf'
+DEFAULT_KEY_CONF = str((Path(__file__).resolve().parents[2].parent / 'config' / 'key.conf').resolve())
 
 
 def load_key_conf(path=None):

@@ -11,7 +11,7 @@ from pathlib import Path
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_KEY_CONF = '/mnt/bn/algo-masp-nas-arnold2/yijunliang/project/opsd/config/key.conf'
+DEFAULT_KEY_CONF = str((REPO_ROOT.parent / 'config' / 'key.conf').resolve())
 DEFAULT_JUDGE_MODEL = 'gpt-5.4-mini-2026-03-17'
 
 
@@ -249,6 +249,7 @@ def main():
     base_env = os.environ.copy()
     key_conf = base_env.get('KEY_CONF', DEFAULT_KEY_CONF)
     base_env['KEY_CONF'] = key_conf
+    base_env.setdefault('VLMEVAL_REQUIRE_WORKING_JUDGE', '1')
     load_key_conf(key_conf, base_env)
 
     configs = {}

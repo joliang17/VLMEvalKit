@@ -4,8 +4,9 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${REPO_ROOT}"
 
-CACHE_ROOT="${CACHE_ROOT:-/mnt/bn/algo-masp-nas-arnold2/yijunliang/project/cache}"
-KEY_CONF="${KEY_CONF:-/mnt/bn/algo-masp-nas-arnold2/yijunliang/project/opsd/config/key.conf}"
+OPSD_ROOT="${OPSD_ROOT:-$(cd "${REPO_ROOT}/.." && pwd)}"
+CACHE_ROOT="${CACHE_ROOT:-${OPSD_ROOT}/../cache}"
+KEY_CONF="${KEY_CONF:-${OPSD_ROOT}/config/key.conf}"
 
 MODEL="${MODEL:-Qwen3-VL-4B-Instruct}"
 DATASETS="${DATASETS:-BLINK MMStar}"

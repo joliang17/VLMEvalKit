@@ -4,7 +4,8 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${REPO_ROOT}"
 
-SETUP_ENV="${SETUP_ENV:-/mnt/bn/algo-masp-nas-arnold2/yijunliang/project/trail_setup/setup_cache_env.sh}"
+OPSD_ROOT="${OPSD_ROOT:-$(cd "${REPO_ROOT}/.." && pwd)}"
+SETUP_ENV="${SETUP_ENV:-${OPSD_ROOT}/../trail_setup/setup_cache_env.sh}"
 if [[ -f "${SETUP_ENV}" ]]; then
   # shellcheck disable=SC1090
   source "${SETUP_ENV}"
