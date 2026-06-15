@@ -20,21 +20,35 @@ MODELS = [
     ("ckpt469", "qwen25vl3b_ckpt469_merged"),
     ("qwen3vl-4b", "Qwen3-VL-4B-Instruct"),
     ("qwen3vl4b_trained_ckpt152", "qwen3vl4b_trained_ckpt152"),
+    ("qwen3vl4b_trained_ckpt152like_4gpu_ckpt200", "qwen3vl4b_trained_ckpt152like_4gpu_ckpt200"),
+    ("qwen3vl4b_trained_ckpt152like_4gpu_ckpt400", "qwen3vl4b_trained_ckpt152like_4gpu_ckpt400"),
+    ("qwen3vl4b_trained_ckpt152like_4gpu_ckpt606", "qwen3vl4b_trained_ckpt152like_4gpu_ckpt606"),
+    ("qwen3vl4b_qgen_mix_virl39k_ckpt500", "qwen3vl4b_qgen_mix_virl39k_ckpt500"),
+    ("qwen3vl4b_qgen_mix_virl39k_ckpt1000", "qwen3vl4b_qgen_mix_virl39k_ckpt1000"),
+    ("qwen3vl4b_qgen_mix_virl39k_ckpt1500", "qwen3vl4b_qgen_mix_virl39k_ckpt1500"),
+    ("qwen3vl4b_qgen_mix_virl39k_ckpt2000", "qwen3vl4b_qgen_mix_virl39k_ckpt2000"),
 ]
+
+MODEL_ALIASES = {
+    "qwen3vl4b_trained_ckpt152like_4gpu_ckpt200": ["qwen3vl4b_normal_vllm_ckpt200"],
+    "qwen3vl4b_trained_ckpt152like_4gpu_ckpt400": ["qwen3vl4b_normal_vllm_ckpt400"],
+    "qwen3vl4b_trained_ckpt152like_4gpu_ckpt606": ["qwen3vl4b_normal_vllm_ckpt606"],
+    "qwen3vl4b_qgen_mix_virl39k_ckpt500": ["qwen3vl4b_qgen_vllm_ckpt500"],
+    "qwen3vl4b_qgen_mix_virl39k_ckpt1000": ["qwen3vl4b_qgen_vllm_ckpt1000"],
+}
 
 BENCHMARKS = [
     "BLINK",
     "MMStar",
     "MMBench_DEV_EN",
+    "VStarBench",
     "MathVista_MINI",
+    "LogicVista",
     "CV-Bench-2D",
     "CV-Bench-3D",
 ]
 
 FALLBACK_ROOTS = [
-    REPO_ROOT / "outputs" / "qwen25_qgen_ckpt_missing" / "llm_only",
-    REPO_ROOT / "outputs" / "qwen25vl3b_baseline_missing" / "llm_only",
-    REPO_ROOT / "outputs" / "llm_only_qwen25_three_models",
     CURATED / "qwen25_qgen_ckpt_missing" / "llm_only",
     CURATED / "qwen25vl3b_baseline_missing" / "llm_only",
 ]
@@ -69,25 +83,30 @@ def read_overall(path: Path) -> float | None:
     return None
 
 
+def candidate_stems(stem: str) -> list[str]:
+    return [stem, *MODEL_ALIASES.get(stem, [])]
+
+
 def score_candidates(stem: str, benchmark: str, llm_only: bool) -> list[Path]:
-    patterns = ["*_score.csv"] if benchmark == "MathVista_MINI" else ["*_acc.csv"]
-    roots = [BY_MODEL / stem / "scoring", *FALLBACK_ROOTS]
+    patterns = ["*_score.csv"] if benchmark in {"MathVista_MINI", "LogicVista"} else ["*_acc.csv"]
     candidates: list[Path] = []
-    for root in roots:
-        if not root.exists():
-            continue
-        for pattern in patterns:
-            for path in root.glob(f"**/{pattern}"):
-                if not path.exists():
-                    continue
-                text = str(path)
-                if is_smoke_artifact(path):
-                    continue
-                if stem not in text or benchmark not in text:
-                    continue
-                if ("llm_only" in text) != llm_only:
-                    continue
-                candidates.append(path)
+    for candidate_stem in candidate_stems(stem):
+        roots = [BY_MODEL / candidate_stem / "scoring", *FALLBACK_ROOTS]
+        for root in roots:
+            if not root.exists():
+                continue
+            for pattern in patterns:
+                for path in root.glob(f"**/{pattern}"):
+                    if not path.exists():
+                        continue
+                    text = str(path)
+                    if is_smoke_artifact(path):
+                        continue
+                    if candidate_stem not in text or benchmark not in text:
+                        continue
+                    if ("llm_only" in text) != llm_only:
+                        continue
+                    candidates.append(path)
     return sorted(
         set(candidates),
         key=lambda p: (
@@ -99,25 +118,26 @@ def score_candidates(stem: str, benchmark: str, llm_only: bool) -> list[Path]:
 
 
 def result_candidates(stem: str, benchmark: str, llm_only: bool) -> list[Path]:
-    roots = [BY_MODEL / stem / "scoring", *FALLBACK_ROOTS]
     candidates: list[Path] = []
-    for root in roots:
-        if not root.exists():
-            continue
-        for path in root.glob(f"**/*{benchmark}*.xlsx"):
-            if not path.exists():
+    for candidate_stem in candidate_stems(stem):
+        roots = [BY_MODEL / candidate_stem / "scoring", *FALLBACK_ROOTS]
+        for root in roots:
+            if not root.exists():
                 continue
-            text = str(path)
-            name = path.name
-            if is_smoke_artifact(path):
-                continue
-            if stem not in text:
-                continue
-            if ("llm_only" in text) != llm_only:
-                continue
-            if "_result" not in name and "gpt-" not in name:
-                continue
-            candidates.append(path)
+            for path in root.glob(f"**/*{benchmark}*.xlsx"):
+                if not path.exists():
+                    continue
+                text = str(path)
+                name = path.name
+                if is_smoke_artifact(path):
+                    continue
+                if candidate_stem not in text:
+                    continue
+                if ("llm_only" in text) != llm_only:
+                    continue
+                if "_result" not in name and "gpt-" not in name:
+                    continue
+                candidates.append(path)
     return sorted(
         set(candidates),
         key=lambda p: (
@@ -296,8 +316,8 @@ def read_hit_map(path: Path) -> dict[str, int] | None:
 
 
 def result_diff_summary(label: str, stem: str, benchmark: str) -> dict | None:
-    # MathVista scoring workbooks do not consistently expose binary hit columns.
-    if benchmark == "MathVista_MINI":
+    # MathVista/LogicVista scoring workbooks do not consistently expose binary hit columns.
+    if benchmark in {"MathVista_MINI", "LogicVista"}:
         return None
     normal_paths = result_candidates(stem, benchmark, llm_only=False)
     llm_paths = result_candidates(stem, benchmark, llm_only=True)

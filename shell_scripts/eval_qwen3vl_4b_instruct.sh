@@ -10,7 +10,7 @@ KEY_CONF="${KEY_CONF:-${OPSD_ROOT}/config/key.conf}"
 
 MODEL="${MODEL:-Qwen3-VL-4B-Instruct}"
 DATASETS="${DATASETS:-BLINK MMStar}"
-WORK_DIR="${WORK_DIR:-${REPO_ROOT}/outputs/qwen3vl_4b_instruct}"
+WORK_DIR="${WORK_DIR:-${REPO_ROOT}/outputs_vllm_curated/qwen3vl_4b_instruct}"
 MODE="${MODE:-all}"
 NPROC_PER_NODE="${NPROC_PER_NODE:-1}"
 
@@ -85,3 +85,6 @@ torchrun --nproc-per-node="${NPROC_PER_NODE}" --master-port="${MASTER_PORT}" run
   --reuse \
   "${JUDGE_ARGS[@]}" \
   "$@"
+
+python "${REPO_ROOT}/tools/organize_curated_by_model.py"
+python "${REPO_ROOT}/tools/render_experiment_report.py"

@@ -34,7 +34,7 @@ The helper scripts above already pass these judge settings when `USE_TIKTOK_JUDG
 
 ## Evaluation Result Organization
 
-Keep generated vLLM evaluation artifacts organized under:
+Keep generated vLLM evaluation artifacts organized under the flat by-model layout:
 
 ```text
 outputs_vllm_curated/by_model/$MODEL_NAME/results
@@ -46,6 +46,9 @@ outputs_vllm_curated/by_model/$MODEL_NAME/scoring
 - Put LLM-only judging outputs in `scoring/`, including all `*_llm_only*` files.
 - Leave configs, logs, status files, manifests, and analysis artifacts in their existing locations unless explicitly asked to reorganize them.
 - Do not move or rewrite files being written by active evaluation or judge processes.
+- Use `outputs_vllm_curated/<run_name>` for temporary evaluation work directories; do not default new evaluation scripts to `outputs/`.
+- Keep architecture/checkpoint identity in the model directory name itself. Do not add an extra architecture directory level under `by_model`.
+- Normalize known legacy aliases into the canonical model directory when organizing results, e.g. `qwen3vl4b_normal_vllm_ckpt606` belongs under `qwen3vl4b_trained_ckpt152like_4gpu_ckpt606`, and `qwen3vl4b_qgen_vllm_ckpt500` belongs under `qwen3vl4b_qgen_mix_virl39k_ckpt500`.
 
 After new vLLM results are generated or copied into `outputs_vllm_curated`, run:
 
@@ -55,6 +58,7 @@ python tools/render_experiment_report.py
 ```
 
 The organizer is intended to be idempotent: it moves result artifacts into the by-model structure and removes identical duplicate result files.
+Only run it after confirming no active evaluation or judge process is writing files in the source work directory.
 
 Maintain the human-facing result report at:
 

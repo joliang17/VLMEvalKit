@@ -15,7 +15,7 @@ export PYTHONPATH="${REPO_ROOT}:${PYTHONPATH:-}"
 
 MODEL="${MODEL:-Qwen3-VL-4B-Instruct}"
 DATASET="${DATASET:-BLINK MMStar}"
-WORK_DIR="${WORK_DIR:-${REPO_ROOT}/outputs/qwen3vl_4b_baseline}"
+WORK_DIR="${WORK_DIR:-${REPO_ROOT}/outputs_vllm_curated/qwen3vl_4b_baseline}"
 MODE="${MODE:-all}"
 NPROC_PER_NODE="${NPROC_PER_NODE:-$(nvidia-smi --list-gpus 2>/dev/null | wc -l)}"
 MODEL_SNAPSHOT="${MODEL_SNAPSHOT:-}"
@@ -56,3 +56,6 @@ torchrun --nproc-per-node="${NPROC_PER_NODE}" --master-port="${MASTER_PORT}" run
   --mode "${MODE}" \
   --reuse \
   "$@"
+
+python "${REPO_ROOT}/tools/organize_curated_by_model.py"
+python "${REPO_ROOT}/tools/render_experiment_report.py"

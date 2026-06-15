@@ -13,7 +13,7 @@ fi
 
 export CKPT_MODE="${CKPT_MODE:-latest}"
 export DATASETS="${DATASETS:-BLINK MMStar}"
-export WORK_DIR="${WORK_DIR:-${REPO_ROOT}/outputs/qwen3vl4b_trained_${CKPT_MODE}}"
+export WORK_DIR="${WORK_DIR:-${REPO_ROOT}/outputs_vllm_curated/qwen3vl4b_trained_${CKPT_MODE}}"
 
 echo "Batch evaluation"
 echo "  checkpoint mode: ${CKPT_MODE}"

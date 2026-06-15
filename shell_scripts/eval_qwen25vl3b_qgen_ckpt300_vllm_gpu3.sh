@@ -20,7 +20,7 @@ SKIP_MERGE="${SKIP_MERGE:-0}"
 MODEL_NAME="${MODEL_NAME:-qwen25vl3b_qgen_ckpt300}"
 MODEL_CLASS="${MODEL_CLASS:-Qwen2VLChat}"
 DATASETS="${DATASETS:-BLINK MMStar}"
-WORK_DIR="${WORK_DIR:-${REPO_ROOT}/outputs/qwen25vl3b_qgen_ckpt300_vllm_gpu3}"
+WORK_DIR="${WORK_DIR:-${REPO_ROOT}/outputs_vllm_curated/qwen25vl3b_qgen_ckpt300_vllm_gpu3}"
 MODE="${MODE:-all}"
 DRY_RUN="${DRY_RUN:-0}"
 
@@ -155,3 +155,6 @@ PY
 
 echo "  run cmd:    ${RUN_CMD[*]}"
 "${RUN_CMD[@]}"
+
+python "${REPO_ROOT}/tools/organize_curated_by_model.py"
+python "${REPO_ROOT}/tools/render_experiment_report.py"

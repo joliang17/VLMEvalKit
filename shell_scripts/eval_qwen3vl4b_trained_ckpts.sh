@@ -11,7 +11,7 @@ TRAIN_RUN_DIR="${TRAIN_RUN_DIR:-${UNSUP_ROOT}/work_dirs/opsd_vlm/qwen3vl4b_1epoc
 CKPT_ROOT="${CKPT_ROOT:-${TRAIN_RUN_DIR}/Qwen3-VL-4B-Instruct-diagnostics}"
 MERGE_SCRIPT="${MERGE_SCRIPT:-${UNSUP_ROOT}/eval/merge.py}"
 CKPT_MODE="${CKPT_MODE:-latest}"
-WORK_DIR="${WORK_DIR:-${REPO_ROOT}/outputs/qwen3vl4b_trained_ckpts}"
+WORK_DIR="${WORK_DIR:-${REPO_ROOT}/outputs_vllm_curated/qwen3vl4b_trained_ckpts}"
 DRY_RUN="${DRY_RUN:-0}"
 
 export LMUData="${LMUData:-${CACHE_ROOT}/simple-mmeval/datasets}"
@@ -150,3 +150,6 @@ echo "  work dir:        ${WORK_DIR}"
 echo "  dry run:         ${DRY_RUN}"
 
 python "${REPO_ROOT}/scripts/run_tiktok_llm_judge_batch.py"
+
+python "${REPO_ROOT}/tools/organize_curated_by_model.py"
+python "${REPO_ROOT}/tools/render_experiment_report.py"

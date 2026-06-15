@@ -10,7 +10,7 @@ KEY_CONF="${KEY_CONF:-${OPSD_ROOT}/config/key.conf}"
 
 MODEL="${MODEL:-Qwen3-VL-4B-Instruct}"
 DATASETS="${DATASETS:-BLINK MMStar}"
-WORK_DIR="${WORK_DIR:-${REPO_ROOT}/outputs/qwen3vl_4b_instruct_vllm_gpu1}"
+WORK_DIR="${WORK_DIR:-${REPO_ROOT}/outputs_vllm_curated/qwen3vl_4b_instruct_vllm_gpu1}"
 MODE="${MODE:-all}"
 DRY_RUN="${DRY_RUN:-0}"
 
@@ -76,3 +76,6 @@ fi
 
 mkdir -p "${WORK_DIR}"
 "${CMD[@]}"
+
+python "${REPO_ROOT}/tools/organize_curated_by_model.py"
+python "${REPO_ROOT}/tools/render_experiment_report.py"

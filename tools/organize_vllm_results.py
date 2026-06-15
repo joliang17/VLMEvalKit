@@ -10,14 +10,14 @@ from pathlib import Path
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_OUTPUTS = REPO_ROOT / 'outputs'
+DEFAULT_OUTPUTS = REPO_ROOT / 'outputs_vllm_curated'
 DEFAULT_CURATED = REPO_ROOT / 'outputs_vllm_curated'
 DEFAULT_QUARANTINE = REPO_ROOT / 'outputs_quarantine_non_vllm'
 
 ACTIVE_PATTERNS = [
     'python scripts/run_qwen',
     'python .*tools/run_llm_only_eval.py',
-    'run.py --config .*outputs/',
+    'run.py --config .*outputs_vllm_curated/',
     'torchrun .*run.py',
 ]
 

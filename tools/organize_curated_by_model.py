@@ -2,7 +2,9 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
+import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -12,6 +14,13 @@ DEST_ROOT = ROOT / "by_model"
 SKIP_PARTS = {"analysis", "archive", "by_model", "configs", "logs", "batch_logs"}
 MANIFEST = DEST_ROOT / "organization_manifest.json"
 ARCHIVE_ROOT = ROOT / "archive" / "organizer_conflicts"
+MODEL_ALIASES = {
+    "qwen3vl4b_normal_vllm_ckpt200": "qwen3vl4b_trained_ckpt152like_4gpu_ckpt200",
+    "qwen3vl4b_normal_vllm_ckpt400": "qwen3vl4b_trained_ckpt152like_4gpu_ckpt400",
+    "qwen3vl4b_normal_vllm_ckpt606": "qwen3vl4b_trained_ckpt152like_4gpu_ckpt606",
+    "qwen3vl4b_qgen_vllm_ckpt500": "qwen3vl4b_qgen_mix_virl39k_ckpt500",
+    "qwen3vl4b_qgen_vllm_ckpt1000": "qwen3vl4b_qgen_mix_virl39k_ckpt1000",
+}
 
 
 def sha256(path):
@@ -25,13 +34,50 @@ def sha256(path):
 def is_result_artifact(path):
     if path.is_symlink():
         return False
-    if path.suffix.lower() not in {".xlsx", ".csv", ".pkl"}:
+    suffix = path.suffix.lower()
+    if suffix not in {".xlsx", ".csv", ".pkl"}:
+        return False
+    if suffix == ".pkl" and "_gpt-" not in path.name and "_llm_only" not in path.name:
         return False
     if any(part in SKIP_PARTS for part in path.parts):
         return False
     if path.name == "manifest.csv" or path.name == "quarantine_manifest.csv":
         return False
     return True
+
+
+def active_work_dirs():
+    try:
+        out = subprocess.check_output(["ps", "-eo", "cmd="], text=True)
+    except Exception:
+        return []
+    roots = []
+    for line in out.splitlines():
+        if "run.py" not in line or "--work-dir" not in line:
+            continue
+        if "organize_curated_by_model.py" in line:
+            continue
+        try:
+            parts = shlex.split(line)
+        except ValueError:
+            continue
+        for idx, part in enumerate(parts[:-1]):
+            if part == "--work-dir":
+                path = Path(parts[idx + 1]).resolve()
+                try:
+                    path.relative_to(ROOT.resolve())
+                except ValueError:
+                    continue
+                roots.append(path)
+    return sorted(set(roots), key=lambda p: len(str(p)), reverse=True)
+
+
+def is_under(path, root):
+    try:
+        path.resolve().relative_to(root.resolve())
+        return True
+    except ValueError:
+        return False
 
 
 def classify(path):
@@ -63,7 +109,9 @@ def model_name_for(path):
     base = stem[:cut]
     datasets = [
         "MMBench_DEV_EN",
+        "VStarBench",
         "MathVista_MINI",
+        "LogicVista",
         "CV-Bench-2D",
         "CV-Bench-3D",
         "MMStar",
@@ -99,95 +147,123 @@ def archive_destination(src):
     return ARCHIVE_ROOT / stamp / src.relative_to(ROOT)
 
 
-def main():
-    DEST_ROOT.mkdir(parents=True, exist_ok=True)
-    records = []
-    candidates = sorted(p for p in ROOT.rglob("*") if p.is_file() and is_result_artifact(p))
-    by_name_hash = {}
+def canonical_model(model):
+    return MODEL_ALIASES.get(model, model)
 
-    for src in candidates:
-        if not src.exists():
-            continue
-        model = model_name_for(src)
-        bucket = classify(src)
-        dest_dir = DEST_ROOT / model / bucket
-        dest_dir.mkdir(parents=True, exist_ok=True)
-        digest = sha256(src)
-        key = (model, bucket, src.name, digest)
-        preferred_dest = dest_dir / src.name
 
-        if key in by_name_hash:
-            src.unlink()
-            records.append(
-                {
-                    "action": "removed_duplicate",
-                    "src": str(src),
-                    "dest": str(by_name_hash[key]),
-                    "model": model,
-                    "bucket": bucket,
-                    "sha256": digest,
-                }
-            )
-            continue
+def canonical_artifact_name(name):
+    for alias, canonical in MODEL_ALIASES.items():
+        if name == alias or name.startswith(alias + "_"):
+            return canonical + name[len(alias):]
+    return name
 
-        if preferred_dest.exists():
-            existing_digest = sha256(preferred_dest)
-            if existing_digest == digest:
-                src.unlink()
-                by_name_hash[key] = preferred_dest
-                records.append(
-                    {
-                        "action": "removed_duplicate",
-                        "src": str(src),
-                        "dest": str(preferred_dest),
-                        "model": model,
-                        "bucket": bucket,
-                        "sha256": digest,
-                    }
-                )
-                continue
-            dest = archive_destination(src)
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.move(str(src), str(dest))
-            by_name_hash[key] = preferred_dest
-            records.append(
-                {
-                    "action": "archived_conflict",
-                    "src": str(src),
-                    "dest": str(dest),
-                    "canonical": str(preferred_dest),
-                    "model": model,
-                    "bucket": bucket,
-                    "sha256": digest,
-                    "canonical_sha256": existing_digest,
-                }
-            )
-            continue
-        else:
-            dest = preferred_dest
 
-        shutil.move(str(src), str(dest))
-        by_name_hash[key] = dest
+def organize_file(src, records, by_name_hash):
+    model = canonical_model(model_name_for(src))
+    bucket = classify(src)
+    dest_dir = DEST_ROOT / model / bucket
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    digest = sha256(src)
+    dest_name = canonical_artifact_name(src.name)
+    key = (model, bucket, dest_name, digest)
+    preferred_dest = dest_dir / dest_name
+
+    if key in by_name_hash:
+        src.unlink()
         records.append(
             {
-                "action": "moved",
+                "action": "removed_duplicate",
                 "src": str(src),
-                "dest": str(dest),
+                "dest": str(by_name_hash[key]),
                 "model": model,
                 "bucket": bucket,
                 "sha256": digest,
             }
         )
+        return
+
+    if preferred_dest.exists():
+        existing_digest = sha256(preferred_dest)
+        if existing_digest == digest:
+            if src != preferred_dest:
+                src.unlink()
+            by_name_hash[key] = preferred_dest
+            records.append(
+                {
+                    "action": "removed_duplicate",
+                    "src": str(src),
+                    "dest": str(preferred_dest),
+                    "model": model,
+                    "bucket": bucket,
+                    "sha256": digest,
+                }
+            )
+            return
+        dest = archive_destination(src)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(src), str(dest))
+        by_name_hash[key] = preferred_dest
+        records.append(
+            {
+                "action": "archived_conflict",
+                "src": str(src),
+                "dest": str(dest),
+                "canonical": str(preferred_dest),
+                "model": model,
+                "bucket": bucket,
+                "sha256": digest,
+                "canonical_sha256": existing_digest,
+            }
+        )
+        return
+
+    shutil.move(str(src), str(preferred_dest))
+    by_name_hash[key] = preferred_dest
+    records.append(
+        {
+            "action": "moved",
+            "src": str(src),
+            "dest": str(preferred_dest),
+            "model": model,
+            "bucket": bucket,
+            "sha256": digest,
+        }
+    )
+
+
+def main():
+    DEST_ROOT.mkdir(parents=True, exist_ok=True)
+    records = []
+    active_roots = active_work_dirs()
+    if active_roots:
+        print("[skip] active work dirs:")
+        for root in active_roots:
+            print(f"  {root}")
+    candidates = sorted(
+        p
+        for p in ROOT.rglob("*")
+        if p.is_file()
+        and is_result_artifact(p)
+        and not any(is_under(p, root) for root in active_roots)
+    )
+    by_name_hash = {}
+
+    for src in candidates:
+        if not src.exists():
+            continue
+        organize_file(src, records, by_name_hash)
 
     for src in sorted(DEST_ROOT.glob("*/*/*")):
         if not src.is_file() or src.name == MANIFEST.name:
             continue
         current_bucket = src.parent.name
         wanted_bucket = classify(src)
-        if current_bucket == wanted_bucket:
-            continue
         model_dir = src.parent.parent
-        dest = model_dir / wanted_bucket / src.name
+        wanted_model = canonical_model(model_dir.name)
+        wanted_name = canonical_artifact_name(src.name)
+        if current_bucket == wanted_bucket and model_dir.name == wanted_model and src.name == wanted_name:
+            continue
+        dest = DEST_ROOT / wanted_model / wanted_bucket / wanted_name
         dest.parent.mkdir(parents=True, exist_ok=True)
         digest = sha256(src)
         if dest.exists():
@@ -214,6 +290,12 @@ def main():
                 "sha256": digest,
             }
         )
+
+    for directory in sorted((p for p in DEST_ROOT.rglob("*") if p.is_dir()), key=lambda p: len(p.parts), reverse=True):
+        try:
+            directory.rmdir()
+        except OSError:
+            pass
 
     MANIFEST.write_text(json.dumps(records, indent=2), encoding="utf-8")
     moved = sum(1 for r in records if r["action"] == "moved")

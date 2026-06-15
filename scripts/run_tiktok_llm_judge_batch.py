@@ -239,7 +239,7 @@ def main():
 
     gpus = validate_gpu_pool(split_list(os.environ.get('GPU_IDS')) or detect_gpus())
 
-    work_dir = Path(os.environ.get('WORK_DIR', REPO_ROOT / 'outputs' / 'tiktok_llm_judge_batch')).resolve()
+    work_dir = Path(os.environ.get('WORK_DIR', REPO_ROOT / 'outputs_vllm_curated' / 'tiktok_llm_judge_batch')).resolve()
     logs_dir = work_dir / 'batch_logs'
     max_eval_jobs = parse_int(os.environ.get('MAX_EVAL_JOBS'), min(len(gpus), 4))
     max_eval_jobs = max(1, max_eval_jobs)
@@ -362,6 +362,8 @@ def main():
         print(f'  failed: {job.kind} {job.model_name} rc={job.returncode} log={job.log_file}', flush=True)
     if failed:
         raise SystemExit(1)
+    subprocess.run([sys.executable, 'tools/organize_curated_by_model.py'], cwd=str(REPO_ROOT), check=False)
+    subprocess.run([sys.executable, 'tools/render_experiment_report.py'], cwd=str(REPO_ROOT), check=False)
 
 
 if __name__ == '__main__':

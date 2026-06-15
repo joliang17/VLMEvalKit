@@ -13,7 +13,7 @@ export JUDGE_RETRY="${JUDGE_RETRY:-6}"
 export JUDGE_TIMEOUT="${JUDGE_TIMEOUT:-600}"
 
 export DATASETS="${DATASETS:-RealWorldQA MMBench_DEV_EN_V11 LogicVista VStarBench HRBench4K HRBench8K}"
-export WORK_DIR="${WORK_DIR:-${REPO_ROOT}/outputs/qwen3vl_4b_instruct_vllm_target_benchmarks}"
+export WORK_DIR="${WORK_DIR:-${REPO_ROOT}/outputs_vllm_curated/qwen3vl_4b_instruct_vllm_target_benchmarks}"
 
 # Use the normal VLMEvalKit matching/scoring path with LLM judge fallback where
 # dataset evaluators need it. Do not inherit LLM-only judging mode.
