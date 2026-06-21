@@ -91,13 +91,21 @@ class Qwen3VLChat(Qwen3VLPromptMixin, BaseModel):
         repetition_penalty: float = 1.0,
         presence_penalty: float = 1.5,
         use_custom_prompt: bool = True,
+        text_helper_jsonl: str | None = None,
+        text_helper_variant: str | None = None,
+        text_helper_label: str = "Visual notes",
         system_prompt: str | None = None,
         post_process: bool = False,
         verbose: bool = False,
         use_audio_in_video: bool = True,
         **kwargs,
     ) -> None:
-        super().__init__(use_custom_prompt=use_custom_prompt)
+        super().__init__(
+            use_custom_prompt=use_custom_prompt,
+            text_helper_jsonl=text_helper_jsonl,
+            text_helper_variant=text_helper_variant,
+            text_helper_label=text_helper_label,
+        )
         self.min_pixels = min_pixels
         self.max_pixels = max_pixels
         self.total_pixels = total_pixels

@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 
 class Qwen3VLPromptMixin:
     """
@@ -13,9 +16,60 @@ class Qwen3VLPromptMixin:
         - build_prompt(line, dataset: str) -> list[dict[str, str]]
     """
 
-    def __init__(self, *args, use_custom_prompt: bool = True, **kwargs) -> None:
+    def __init__(
+        self,
+        *args,
+        use_custom_prompt: bool = True,
+        text_helper_jsonl: str | None = None,
+        text_helper_variant: str | None = None,
+        text_helper_label: str = "Visual notes",
+        **kwargs,
+    ) -> None:
         super().__init__(*args, **kwargs)
         self._use_custom_prompt = use_custom_prompt
+        self.text_helper_jsonl = text_helper_jsonl
+        self.text_helper_variant = text_helper_variant
+        self.text_helper_label = text_helper_label
+        self.text_helpers = self._load_text_helpers(text_helper_jsonl)
+
+    def _load_text_helpers(self, path: str | None) -> dict[tuple[str, str, str], str]:
+        helpers: dict[tuple[str, str, str], str] = {}
+        if not path:
+            return helpers
+        helper_path = Path(path)
+        if not helper_path.exists():
+            raise FileNotFoundError(f"text_helper_jsonl does not exist: {helper_path}")
+        with helper_path.open(encoding="utf-8") as f:
+            for line in f:
+                if not line.strip():
+                    continue
+                row = json.loads(line)
+                benchmark = str(row.get("benchmark") or row.get("dataset") or "")
+                index = str(row.get("index") or row.get("dataset_idx") or "")
+                variant = str(row.get("helper_variant") or row.get("text_helper_variant") or "")
+                text = str(row.get("helper_text") or row.get("text_helper_text") or "").strip()
+                if benchmark and index and variant and text:
+                    helpers[(benchmark, index, variant)] = text
+        return helpers
+
+    def _helper_for(self, line, dataset: str) -> str:
+        if not self.text_helpers:
+            return ""
+        index = str(line["index"])
+        if self.text_helper_variant:
+            return self.text_helpers.get((dataset, index, self.text_helper_variant), "")
+        candidates = [
+            text
+            for (benchmark, helper_index, _variant), text in self.text_helpers.items()
+            if benchmark == dataset and helper_index == index
+        ]
+        return candidates[0] if candidates else ""
+
+    def _inject_text_helper(self, prompt: str, line, dataset: str) -> str:
+        helper = self._helper_for(line, dataset)
+        if not helper:
+            return prompt
+        return f"{self.text_helper_label}:\n{helper}\n\n{prompt}"
 
     def set_dump_image(self, dump_image_func):
         self.dump_image_func = dump_image_func
@@ -83,7 +137,7 @@ class Qwen3VLPromptMixin:
         if len(options):
             prompt += options_prompt
             prompt += 'Please select the correct answer from the options above.'
-        prompt = prompt.rstrip()
+        prompt = self._inject_text_helper(prompt.rstrip(), line, dataset)
 
         msgs = []
         if isinstance(tgt_path, list):
@@ -119,7 +173,7 @@ class Qwen3VLPromptMixin:
         if len(options):
             prompt += options_prompt
             prompt += 'Answer with the option letter only.'
-        prompt = prompt.rstrip()
+        prompt = self._inject_text_helper(prompt.rstrip(), line, dataset)
 
         msgs = []
         if isinstance(tgt_path, list):
@@ -136,6 +190,7 @@ class Qwen3VLPromptMixin:
         tgt_path = self.dump_image(line, dataset)
         question = line['question']
         prompt = f'{question} Please answer yes or no.'
+        prompt = self._inject_text_helper(prompt, line, dataset)
 
         msgs = []
         if isinstance(tgt_path, list):
@@ -152,6 +207,7 @@ class Qwen3VLPromptMixin:
         tgt_path = self.dump_image(line, dataset)
         question = line['question']
         prompt = question + '\nPlease answer concisely with short words or phrases when possible.'
+        prompt = self._inject_text_helper(prompt, line, dataset)
 
         msgs = []
         if isinstance(tgt_path, list):
