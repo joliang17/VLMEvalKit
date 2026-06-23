@@ -320,7 +320,7 @@ class ImageMCQDataset(ImageBaseDataset):
             data = mcq_vanilla_eval(model, data, meta, nproc, result_file, self.dataset_name)
 
         # load split
-        eval_record = get_intermediate_file_path(eval_file, f'_{name_str}_result')
+        eval_record = get_intermediate_file_path(eval_file, f'_{name_str}_result', 'pkl')
         dump(data, eval_record)
         data = load(eval_record)
 
@@ -352,14 +352,16 @@ class ImageMCQDataset(ImageBaseDataset):
                 circ0 = data[data['index'] <= offset]
             result_file = get_intermediate_file_path(eval_file, f'_{name_str}_vanilla_result', 'pkl')
             data0 = mcq_vanilla_eval(model, circ0, meta, nproc, result_file, self.dataset_name)
-            dump(data0, get_intermediate_file_path(eval_file, f'_{name_str}_vanilla_circ0_result'))
-            data = load(get_intermediate_file_path(eval_file, f'_{name_str}_vanilla_circ0_result'))
+            vanilla_circ0_record = get_intermediate_file_path(eval_file, f'_{name_str}_vanilla_circ0_result', 'pkl')
+            dump(data0, vanilla_circ0_record)
+            data = load(vanilla_circ0_record)
             acc_map['vanilla_0'] = report_acc(data)
             # Vanilla ALL Acc
             data = load(eval_file)
             dataall = mcq_vanilla_eval(model, data, meta, nproc, result_file, self.dataset_name)
-            dump(dataall, get_intermediate_file_path(eval_file, f'_{name_str}_vanilla_all_result'))
-            data = load(get_intermediate_file_path(eval_file, f'_{name_str}_vanilla_all_result'))
+            vanilla_all_record = get_intermediate_file_path(eval_file, f'_{name_str}_vanilla_all_result', 'pkl')
+            dump(dataall, vanilla_all_record)
+            data = load(vanilla_all_record)
             acc_map['vanilla_all'] = report_acc(data)
             # Merge & Print the Evaluation Results
             for k, v in acc_map.items():
@@ -876,8 +878,9 @@ class GMAIMMBenchDataset(ImageMCQDataset):
         data = mcq_vanilla_eval(model, data, meta, nproc, result_file, self.dataset_name)
 
         # load split
-        dump(data, eval_file.replace(f'.{suffix}', f'_{name_str}_result.{suffix}'))
-        data = load(eval_file.replace(f'.{suffix}', f'_{name_str}_result.{suffix}'))
+        eval_record = eval_file.replace(f'.{suffix}', f'_{name_str}_result.pkl')
+        dump(data, eval_record)
+        data = load(eval_record)
 
         acc = report_acc(data)
 
@@ -1257,8 +1260,9 @@ class CVBench(ImageMCQDataset):
         data = mcq_vanilla_eval(
             model, data, meta, nproc, result_file, self.dataset_name
         )
-        dump(data, get_intermediate_file_path(eval_file, f"_{model_name}_result"))
-        data = load(get_intermediate_file_path(eval_file, f"_{model_name}_result"))
+        eval_record = get_intermediate_file_path(eval_file, f"_{model_name}_result", "pkl")
+        dump(data, eval_record)
+        data = load(eval_record)
 
         if all(data["split"] == "2D"):  # 2D
             acc = self.report_accuracy(data)
@@ -1340,8 +1344,9 @@ class HRBenchDataset(ImageMCQDataset):
             acc = load(score_file)
             return acc
         data = mcq_vanilla_eval(model, data, meta, nproc, result_file, self.dataset_name)
-        dump(data, get_intermediate_file_path(eval_file, f'_{name_str}_result'))
-        data = load(get_intermediate_file_path(eval_file, f'_{name_str}_result'))
+        eval_record = get_intermediate_file_path(eval_file, f'_{name_str}_result', 'pkl')
+        dump(data, eval_record)
+        data = load(eval_record)
 
         acc = report_acc_hrbench(data)
 
@@ -1955,7 +1960,7 @@ class TDBench(ImageMCQDataset):
         data = mcq_vanilla_eval(model, data, meta, nproc, result_file, self.dataset_name)
 
         # Save evaluation results
-        judged_result_file = get_intermediate_file_path(eval_file, f'_{name_str}_result')
+        judged_result_file = get_intermediate_file_path(eval_file, f'_{name_str}_result', 'pkl')
         dump(data, judged_result_file)
 
         acc = report_acc(data)
@@ -3167,7 +3172,7 @@ class TopViewRS(ImageMCQDataset):
                 f'eval_file should be the same as or a subset of dataset {self.dataset_name}'
             )
         data = mcq_topviewrs_eval(model, data, meta, nproc, result_file, self.dataset_name)
-        eval_record = eval_file.replace(f'.{suffix}', f'_{name_str}_result.{suffix}')
+        eval_record = eval_file.replace(f'.{suffix}', f'_{name_str}_result.pkl')
         dump(data, eval_record)
         data = load(eval_record)
         acc = report_topviewrs_acc(data)

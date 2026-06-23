@@ -96,6 +96,31 @@ def shell_join(cmd: list[str | Path]) -> str:
 
 
 def model_specs() -> list[ModelSpec]:
+    custom_ckpts = split_list(os.environ.get("CUSTOM_CKPT_PATHS"), [])
+    if custom_ckpts:
+        custom_names = split_list(os.environ.get("CUSTOM_MODEL_NAMES"), [])
+        if custom_names and len(custom_names) != len(custom_ckpts):
+            raise SystemExit(
+                "CUSTOM_MODEL_NAMES must have the same number of entries as CUSTOM_CKPT_PATHS"
+            )
+        specs = []
+        for index, custom_ckpt in enumerate(custom_ckpts):
+            ckpt = Path(custom_ckpt)
+            if custom_names:
+                model_name = custom_names[index]
+            else:
+                model_name = ckpt.name.replace("checkpoint-", "ckpt")
+            specs.append(ModelSpec(name=model_name, ckpt=ckpt))
+        return specs
+
+    custom_ckpt = os.environ.get("CUSTOM_CKPT_PATH")
+    if custom_ckpt:
+        aliases = tuple(split_list(os.environ.get("CUSTOM_MODEL_ALIAS"), []))
+        model_name = os.environ.get("CUSTOM_MODEL_NAME")
+        if not model_name:
+            model_name = Path(custom_ckpt).name.replace("checkpoint-", "ckpt")
+        return [ModelSpec(name=model_name, ckpt=Path(custom_ckpt), aliases=aliases)]
+
     normal_root = Path(
         os.environ.get(
             "CKPT152LIKE_ROOT",
@@ -269,6 +294,35 @@ def base_run_cmd(cfg: Path, datasets: list[str], work_dir: Path, mode: str) -> l
     return cmd
 
 
+def judge_args_json() -> str:
+    raw = os.environ.get("JUDGE_ARGS_JSON", '{"provider":"tiktok_azure"}')
+    try:
+        return json.dumps(json.loads(raw), separators=(",", ":"))
+    except json.JSONDecodeError:
+        mangled = raw.strip()
+        if mangled.startswith("{") and mangled.endswith("}") and ":" in mangled:
+            body = mangled[1:-1].strip()
+            if "," not in body:
+                key, value = body.split(":", 1)
+                candidate = json.dumps(
+                    {key.strip().strip("\"'"): value.strip().strip("\"'")},
+                    separators=(",", ":"),
+                )
+                print(f"[warn] repaired invalid JUDGE_ARGS_JSON={raw!r} -> {candidate!r}", flush=True)
+                return candidate
+        fixed = raw
+        while fixed.endswith("}"):
+            fixed = fixed[:-1]
+            candidate = fixed + "}"
+            try:
+                normalized = json.dumps(json.loads(candidate), separators=(",", ":"))
+                print(f"[warn] sanitized invalid JUDGE_ARGS_JSON={raw!r} -> {normalized!r}", flush=True)
+                return normalized
+            except json.JSONDecodeError:
+                continue
+        raise
+
+
 def eval_cmd(cfg: Path, datasets: list[str], work_dir: Path) -> list[str]:
     cmd = base_run_cmd(cfg, datasets, work_dir, "eval")
     cmd.extend(
@@ -276,7 +330,7 @@ def eval_cmd(cfg: Path, datasets: list[str], work_dir: Path) -> list[str]:
             "--judge",
             os.environ.get("TIKTOK_JUDGE_MODEL", DEFAULT_JUDGE_MODEL),
             "--judge-args",
-            os.environ.get("JUDGE_ARGS_JSON", '{"provider":"tiktok_azure"}'),
+            judge_args_json(),
             "--judge-api-nproc",
             os.environ.get("JUDGE_API_NPROC", os.environ.get("API_NPROC", "32")),
             "--judge-retry",
@@ -439,6 +493,10 @@ def launch(job: Job, base_env: dict[str, str]) -> None:
     env.pop("LOCAL_WORLD_SIZE", None)
     if job.kind == "infer":
         env["CUDA_VISIBLE_DEVICES"] = job.gpu_id or ""
+        cache_tag = re.sub(r"[^A-Za-z0-9_.-]+", "_", f"{job.model.name}_{'_'.join(job.datasets)}_gpu{job.gpu_id or 'none'}")
+        compile_cache = Path(env.get("VLLM_COMPILE_CACHE_ROOT", CACHE_ROOT / "vllm_eval_compile_cache")) / cache_tag
+        env.setdefault("TORCHINDUCTOR_CACHE_DIR", str(compile_cache / "torchinductor"))
+        env.setdefault("TRITON_CACHE_DIR", str(compile_cache / "triton"))
     else:
         env["CUDA_VISIBLE_DEVICES"] = ""
     job.log_file.parent.mkdir(parents=True, exist_ok=True)
@@ -469,8 +527,11 @@ def run_jobs(infer_jobs: list[Job], eval_jobs: list[Job], gpus: list[str], base_
     max_eval_jobs = max(1, parse_int(os.environ.get("MAX_EVAL_JOBS"), min(len(gpus), 4)))
     poll_interval = max(1, parse_int(os.environ.get("POLL_INTERVAL"), 5))
     infer_queue = infer_jobs[:]
+    pending_infer_by_model: dict[str, int] = {}
+    for job in infer_jobs:
+        pending_infer_by_model[job.model.name] = pending_infer_by_model.get(job.model.name, 0) + 1
     eval_waiting_by_model = {job.model.name: job for job in eval_jobs}
-    ready_eval = [job for job in eval_jobs if not any(i.model.name == job.model.name for i in infer_jobs)]
+    ready_eval = [job for job in eval_jobs if pending_infer_by_model.get(job.model.name, 0) == 0]
     running_infer: list[Job] = []
     running_eval: list[Job] = []
     available_gpus = gpus[:]
@@ -494,8 +555,13 @@ def run_jobs(infer_jobs: list[Job], eval_jobs: list[Job], gpus: list[str], base_
             if ret == 0:
                 print(f"[infer] done {job.model.name}", flush=True)
                 completed.append(job)
+                pending_infer_by_model[job.model.name] = pending_infer_by_model.get(job.model.name, 1) - 1
                 eval_job = eval_waiting_by_model.get(job.model.name)
-                if eval_job is not None and eval_job not in ready_eval:
+                if (
+                    eval_job is not None
+                    and eval_job not in ready_eval
+                    and pending_infer_by_model.get(job.model.name, 0) == 0
+                ):
                     ready_eval.append(eval_job)
             else:
                 print(f"[infer] failed {job.model.name} rc={ret} log={job.log_file}", file=sys.stderr, flush=True)
@@ -565,11 +631,23 @@ def main() -> int:
     infer_jobs: list[Job] = []
     eval_jobs: list[Job] = []
     logs_dir = work_dir / "batch_logs"
+    split_infer_by_dataset = parse_bool(os.environ.get("SPLIT_INFER_BY_DATASET"), False)
     for spec in specs:
         model_tasks = by_model.get(spec.name, [])
         infer_datasets = [task.dataset for task in model_tasks if task.needs_infer]
         eval_datasets = [task.dataset for task in model_tasks]
-        if infer_datasets:
+        if infer_datasets and split_infer_by_dataset:
+            for dataset in infer_datasets:
+                infer_jobs.append(
+                    Job(
+                        kind="infer",
+                        model=spec,
+                        datasets=[dataset],
+                        cmd=base_run_cmd(cfgs[spec.name], [dataset], work_dir, "infer"),
+                        log_file=logs_dir / f"{spec.name}.{dataset}.infer.log",
+                    )
+                )
+        elif infer_datasets:
             infer_jobs.append(
                 Job(
                     kind="infer",

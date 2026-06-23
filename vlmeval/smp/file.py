@@ -276,6 +276,12 @@ def load(f, fmt=None):
             download_file(f, tgt)
         f = tgt
 
+    if fmt is None and not osp.exists(f):
+        pkl_fallback = f.rsplit('.', 1)[0] + '.pkl'
+        if osp.exists(pkl_fallback):
+            logger.warning(f'File {f} does not exist, loading pkl fallback: {pkl_fallback}')
+            f = pkl_fallback
+
     handlers = dict(pkl=load_pkl, json=load_json, jsonl=load_jsonl, xlsx=load_xlsx, csv=load_csv, tsv=load_tsv)
     if fmt is not None:
         return handlers[fmt](f)
@@ -564,7 +570,12 @@ def copy_prediction_file(src_file, dst_file):
 
 def is_prediction_complete(pred_file, dataset_indices, retry_failed=True):
     if not osp.exists(pred_file):
-        return False
+        pkl_fallback = pred_file.rsplit('.', 1)[0] + '.pkl'
+        if osp.exists(pkl_fallback):
+            logger.warning(f'Prediction file {pred_file} does not exist, checking pkl fallback: {pkl_fallback}')
+            pred_file = pkl_fallback
+        else:
+            return False
     frame = _prediction_table(pred_file)
     if frame is None:
         return False
