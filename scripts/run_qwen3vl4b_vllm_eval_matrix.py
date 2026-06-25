@@ -187,7 +187,10 @@ def find_prediction(spec: ModelSpec, dataset: str, work_dir: Path) -> Path | Non
     for root, stem in roots:
         if not root.exists():
             continue
-        matches = sorted(root.glob(f"**/{stem}_{dataset}.xlsx"), key=lambda p: -p.stat().st_mtime)
+        matches = sorted(
+            list(root.glob(f"**/{stem}_{dataset}.xlsx")) + list(root.glob(f"**/{stem}_{dataset}.pkl")),
+            key=lambda p: -p.stat().st_mtime,
+        )
         if matches:
             return matches[0]
     return None

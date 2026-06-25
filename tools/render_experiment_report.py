@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 import json
+import re
+import shlex
 import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
@@ -23,10 +25,15 @@ MODELS = [
     ("qwen3vl4b_trained_ckpt152like_4gpu_ckpt200", "qwen3vl4b_trained_ckpt152like_4gpu_ckpt200"),
     ("qwen3vl4b_trained_ckpt152like_4gpu_ckpt400", "qwen3vl4b_trained_ckpt152like_4gpu_ckpt400"),
     ("qwen3vl4b_trained_ckpt152like_4gpu_ckpt606", "qwen3vl4b_trained_ckpt152like_4gpu_ckpt606"),
+    ("qwen3vl4b_qgen_mix_virl39k_ckpt100", "qwen3vl4b_qgen_mix_virl39k_ckpt100"),
+    ("qwen3vl4b_qgen_mix_virl39k_ckpt300", "qwen3vl4b_qgen_mix_virl39k_ckpt300"),
     ("qwen3vl4b_qgen_mix_virl39k_ckpt500", "qwen3vl4b_qgen_mix_virl39k_ckpt500"),
+    ("qwen3vl4b_qgen_mix_virl39k_ckpt600", "qwen3vl4b_qgen_mix_virl39k_ckpt600"),
     ("qwen3vl4b_qgen_mix_virl39k_ckpt1000", "qwen3vl4b_qgen_mix_virl39k_ckpt1000"),
     ("qwen3vl4b_qgen_mix_virl39k_ckpt1500", "qwen3vl4b_qgen_mix_virl39k_ckpt1500"),
     ("qwen3vl4b_qgen_mix_virl39k_ckpt2000", "qwen3vl4b_qgen_mix_virl39k_ckpt2000"),
+    ("qwen3vl4b_qgen_mix_virl39k_ckpt2424", "qwen3vl4b_qgen_mix_virl39k_ckpt2424"),
+    ("qwen3vl4b_tcsci_token_diag_no_thinking_ckpt550", "qwen3vl4b_tcsci_token_diag_no_thinking_ckpt550"),
 ]
 
 MODEL_ALIASES = {
@@ -83,15 +90,83 @@ def read_overall(path: Path) -> float | None:
     return None
 
 
+def status_score_candidates(stem: str, benchmark: str) -> list[tuple[Path, float]]:
+    candidates: list[tuple[Path, float]] = []
+    for candidate_stem in candidate_stems(stem):
+        root = CURATED / candidate_stem
+        if not root.exists():
+            continue
+        for path in root.glob("**/status.json"):
+            try:
+                status = json.loads(path.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            info = status.get("datasets", {}).get(benchmark)
+            if not info or info.get("status") != "done":
+                continue
+            metrics = info.get("metrics") or {}
+            primary_metric = info.get("primary_metric")
+            value = metrics.get(primary_metric) if primary_metric else None
+            if value is None:
+                for key, candidate in metrics.items():
+                    if key == "Overall" or key.endswith("|Overall") or key.endswith("|acc"):
+                        value = candidate
+                        break
+            if value is None:
+                continue
+            value = float(value)
+            candidates.append((path, value * 100 if value <= 1.5 else value))
+    return sorted(candidates, key=lambda item: -item[0].stat().st_mtime)
+
+
 def candidate_stems(stem: str) -> list[str]:
     return [stem, *MODEL_ALIASES.get(stem, [])]
+
+
+def discover_models() -> list[tuple[str, str]]:
+    """Return configured models plus any model dirs discovered in curated outputs."""
+    rows = list(MODELS)
+    seen = {stem for _label, stem in rows}
+
+    for root in [BY_MODEL, CURATED]:
+        if not root.exists():
+            continue
+        for path in sorted(root.iterdir()):
+            if not path.is_dir():
+                continue
+            name = path.name
+            if name in {
+                "analysis",
+                "archive",
+                "batch_judge_runs",
+                "batch_logs",
+                "by_model",
+                "configs",
+                "llm_only_qwen25_three_models",
+                "logs",
+            }:
+                continue
+            if name.startswith(".") or name in seen:
+                continue
+            if (path / "results").exists() or (path / "scoring").exists() or any(path.glob("T20*")):
+                rows.append((name, name))
+                seen.add(name)
+    return rows
+
+
+def model_roots(candidate_stem: str) -> list[Path]:
+    return [
+        BY_MODEL / candidate_stem / "scoring",
+        CURATED / candidate_stem,
+        *FALLBACK_ROOTS,
+    ]
 
 
 def score_candidates(stem: str, benchmark: str, llm_only: bool) -> list[Path]:
     patterns = ["*_score.csv"] if benchmark in {"MathVista_MINI", "LogicVista"} else ["*_acc.csv"]
     candidates: list[Path] = []
     for candidate_stem in candidate_stems(stem):
-        roots = [BY_MODEL / candidate_stem / "scoring", *FALLBACK_ROOTS]
+        roots = model_roots(candidate_stem)
         for root in roots:
             if not root.exists():
                 continue
@@ -120,7 +195,7 @@ def score_candidates(stem: str, benchmark: str, llm_only: bool) -> list[Path]:
 def result_candidates(stem: str, benchmark: str, llm_only: bool) -> list[Path]:
     candidates: list[Path] = []
     for candidate_stem in candidate_stems(stem):
-        roots = [BY_MODEL / candidate_stem / "scoring", *FALLBACK_ROOTS]
+        roots = model_roots(candidate_stem)
         for root in roots:
             if not root.exists():
                 continue
@@ -155,14 +230,184 @@ def is_smoke_artifact(path: Path) -> bool:
 
 def active_commands() -> list[str]:
     try:
-        out = subprocess.check_output(["pgrep", "-af", "run_qwen|run_llm_only_eval|rerun_mmb_llm_judge"], text=True)
+        out = subprocess.check_output(["ps", "-ww", "-eo", "pid=,args="], text=True)
     except subprocess.CalledProcessError:
         return []
-    return [line for line in out.splitlines() if "render_experiment_report.py" not in line]
+    patterns = [
+        "run.py",
+        "run_qwen",
+        "run_llm_only_eval",
+        "rerun_mmb_llm_judge",
+        "[repair-eval]",
+        "eval_qwen3vl4b_tcsci550_targets_gpu6",
+        "run_tiktok_llm_judge_batch.py",
+    ]
+    commands = []
+    for line in out.splitlines():
+        line = line.strip()
+        argv = command_argv(line)
+        if argv and Path(argv[0]).name.startswith("python") and any(
+            part.endswith("render_experiment_report.py") for part in argv
+        ):
+            continue
+        if "outputs_vllm_curated" not in line and "[repair-eval]" not in line:
+            continue
+        if any(pattern in line for pattern in patterns):
+            commands.append(line)
+    return commands
+
+
+def command_argv(command: str) -> list[str]:
+    _pid, _sep, cmd = command.partition(" ")
+    try:
+        return shlex.split(cmd)
+    except ValueError:
+        return []
+
+
+def command_has_run_py(command: str) -> bool:
+    argv = command_argv(command)
+    if not argv:
+        return False
+    return any(Path(part).name == "run.py" for part in argv) and "python" in Path(argv[0]).name
+
+
+def command_mode(command: str) -> str | None:
+    argv = command_argv(command)
+    for idx, part in enumerate(argv[:-1]):
+        if part == "--mode":
+            return argv[idx + 1]
+    return None
+
+
+def command_datasets(command: str) -> list[str]:
+    argv = command_argv(command)
+    if "--data" not in argv:
+        return []
+    start = argv.index("--data") + 1
+    datasets = []
+    for part in argv[start:]:
+        if part.startswith("--"):
+            break
+        datasets.append(part)
+    return datasets
+
+
+def command_matches_model(command: str, label: str, stem: str) -> bool:
+    text = command
+    candidates = {label, stem, *candidate_stems(stem)}
+    return any(candidate and candidate in text for candidate in candidates)
+
+
+def latest_status(stem: str) -> tuple[Path, dict] | tuple[None, None]:
+    paths = []
+    for candidate in candidate_stems(stem):
+        root = CURATED / candidate
+        if root.exists():
+            paths.extend(path for path in root.glob("**/status.json") if "by_model" not in path.parts)
+        paths.extend(
+            path
+            for path in CURATED.glob(f"**/{candidate}/**/status.json")
+            if "by_model" not in path.parts
+        )
+    if not paths:
+        return None, None
+    path = max(paths, key=lambda item: item.stat().st_mtime)
+    try:
+        return path, json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return path, {}
+
+
+def active_dataset_names(status: dict, wanted_status: str) -> list[str]:
+    return [
+        dataset
+        for dataset, info in (status.get("datasets") or {}).items()
+        if info.get("status") == wanted_status
+    ]
+
+
+def queued_repair_eval_models(commands: list[str], active_eval_models: set[str]) -> set[str]:
+    queued: set[str] = set()
+    for command in commands:
+        if "[repair-eval]" not in command or "for model in" not in command:
+            continue
+        match = re.search(r"for model in ([^;]+); do", command)
+        if not match:
+            continue
+        models = match.group(1).split()
+        seen_active = False
+        for model in models:
+            if model in active_eval_models:
+                seen_active = True
+                continue
+            if seen_active:
+                queued.add(model)
+    return queued
+
+
+def collect_runtime_status(models: list[tuple[str, str]], commands: list[str]) -> list[dict]:
+    run_py_commands = [command for command in commands if command_has_run_py(command)]
+    active_eval_models = set()
+    for label, stem in models:
+        if any(command_matches_model(command, label, stem) and command_mode(command) == "eval" for command in run_py_commands):
+            active_eval_models.add(stem)
+    queued_eval = queued_repair_eval_models(commands, active_eval_models)
+
+    rows = []
+    for label, stem in models:
+        status_path, status = latest_status(stem)
+        infer_commands = [
+            command for command in run_py_commands
+            if command_matches_model(command, label, stem) and command_mode(command) == "infer"
+        ]
+        eval_commands = [
+            command for command in run_py_commands
+            if command_matches_model(command, label, stem) and command_mode(command) == "eval"
+        ]
+        infer_datasets = active_dataset_names(status or {}, "infer")
+        eval_datasets = active_dataset_names(status or {}, "eval")
+
+        inference = "running" if infer_commands else "not running"
+        evaluation = "running" if eval_commands else ("queued" if stem in queued_eval else "not running")
+        state = "idle"
+        if infer_commands:
+            state = "inference running"
+        elif eval_commands:
+            state = "evaluation running"
+        elif stem in queued_eval:
+            state = "evaluation queued"
+
+        details = []
+        if infer_datasets:
+            details.append("infer: " + ", ".join(infer_datasets))
+        elif infer_commands:
+            details.append("infer datasets: " + ", ".join(command_datasets(infer_commands[0])))
+        if eval_datasets:
+            details.append("eval: " + ", ".join(eval_datasets))
+        elif eval_commands:
+            details.append("eval datasets: " + ", ".join(command_datasets(eval_commands[0])))
+        if stem in queued_eval and not eval_commands:
+            details.append("queued by repair eval script")
+
+        rows.append({
+            "model": label,
+            "model_stem": stem,
+            "state": state,
+            "inference": inference,
+            "evaluation": evaluation,
+            "active_datasets": "; ".join(details),
+            "status_source": rel(status_path),
+        })
+    return rows
 
 
 def is_running(label: str, benchmark: str, method: str, commands: list[str]) -> bool:
     joined = "\n".join(commands)
+    if label in joined and benchmark in joined:
+        if method == "llm-only":
+            return "llm_only" in joined or "VLMEVAL_MCQ_LLM_ONLY" in joined
+        return True
     if method != "llm-only" and label == "qwen3vl-4b" and benchmark == "MathVista_MINI":
         return "qwen3vl4b_baseline_missing" in joined or "MathVista_MINI" in joined and "Qwen3-VL-4B-Instruct" in joined
     if label == "qwen3vl4b_trained_ckpt152" and benchmark == "MMBench_DEV_EN" and method == "llm-only":
@@ -185,6 +430,13 @@ def collect_score(label: str, stem: str, benchmark: str, method: str, commands: 
     if candidates:
         source = candidates[0]
         value = read_overall(source)
+    if not llm_only:
+        status_candidates = status_score_candidates(stem, benchmark)
+        if status_candidates:
+            status_source, status_value = status_candidates[0]
+            if source is None or status_source.stat().st_mtime > source.stat().st_mtime:
+                source = status_source
+                value = status_value
     status = "done" if value is not None else ("running" if is_running(label, benchmark, method, commands) else "missing")
     return {
         "model": label,
@@ -386,7 +638,48 @@ def md_header(values: list[str]) -> list[str]:
     ]
 
 
-def render_markdown(scores: list[dict], diffs: list[dict], commands: list[str]) -> str:
+def score_value(row: dict) -> str:
+    if row["status"] == "done":
+        return pct(row["accuracy"])
+    return row["status"]
+
+
+def render_wide_accuracy_table(scores: list[dict], models: list[tuple[str, str]]) -> list[str]:
+    by_key = {
+        (row["model"], row["benchmark"], row["method"]): row
+        for row in scores
+    }
+    lines = md_header(["Model", *BENCHMARKS])
+    for model, _stem in models:
+        row = [model]
+        for benchmark in BENCHMARKS:
+            normal = by_key.get((model, benchmark, "normal"))
+            row.append(score_value(normal) if normal else "missing")
+        lines.append(md_row(row))
+    return lines
+
+
+def render_runtime_status_table(runtime_rows: list[dict]) -> list[str]:
+    lines = md_header(["Model", "State", "Inference", "Evaluation", "Active / queued datasets", "Status source"])
+    for row in runtime_rows:
+        lines.append(md_row([
+            row["model"],
+            row["state"],
+            row["inference"],
+            row["evaluation"],
+            row["active_datasets"],
+            row["status_source"],
+        ]))
+    return lines
+
+
+def render_markdown(
+    scores: list[dict],
+    diffs: list[dict],
+    commands: list[str],
+    models: list[tuple[str, str]],
+    runtime_rows: list[dict],
+) -> str:
     grouped: dict[tuple[str, str], dict[str, dict]] = {}
     for row in scores:
         grouped.setdefault((row["model"], row["benchmark"]), {})[row["method"]] = row
@@ -403,20 +696,16 @@ def render_markdown(scores: list[dict], diffs: list[dict], commands: list[str]) 
         "Normal source",
         "LLM-only source",
     ])
-    for model, _stem in MODELS:
+    for model, _stem in models:
         for benchmark in BENCHMARKS:
             normal = grouped[(model, benchmark)]["normal"]
             llm = grouped[(model, benchmark)]["llm-only"]
             diff = diff_map.get((model, benchmark), {})
-            def value(row):
-                if row["status"] == "done":
-                    return pct(row["accuracy"])
-                return row["status"]
             score_lines.append(md_row([
                 model,
                 benchmark,
-                value(normal),
-                value(llm),
+                score_value(normal),
+                score_value(llm),
                 diff.get("disagreements", ""),
                 diff.get("normal_correct_llm_wrong", ""),
                 diff.get("normal_wrong_llm_correct", ""),
@@ -452,6 +741,18 @@ def render_markdown(scores: list[dict], diffs: list[dict], commands: list[str]) 
         "",
         f"Generated: {now_utc()}. Accuracies are percentages. Status values are derived from result files and active local processes.",
         "",
+        "## Model x Benchmark Accuracy",
+        "",
+        "Normal matching/scoring accuracy. Rows are models; columns are benchmarks.",
+        "",
+        *render_wide_accuracy_table(scores, models),
+        "",
+        "## Experiment Runtime Status",
+        "",
+        "Current local process state for each experiment row.",
+        "",
+        *render_runtime_status_table(runtime_rows),
+        "",
         "## Accuracy Table",
         "",
         *score_lines,
@@ -469,22 +770,26 @@ def render_markdown(scores: list[dict], diffs: list[dict], commands: list[str]) 
 
 def main() -> None:
     commands = active_commands()
+    models = discover_models()
     scores = []
-    for label, stem in MODELS:
+    for label, stem in models:
         for benchmark in BENCHMARKS:
             for method in ["normal", "llm-only"]:
                 scores.append(collect_score(label, stem, benchmark, method, commands))
     diffs = collect_diffs()
+    runtime_rows = collect_runtime_status(models, commands)
     payload = {
         "generated_at": now_utc(),
+        "models": [{"label": label, "stem": stem} for label, stem in models],
         "scores": scores,
         "disagreements": diffs,
+        "runtime_status": runtime_rows,
         "active_processes": commands,
         "markdown": rel(MARKDOWN_OUT),
     }
     CURATED.mkdir(parents=True, exist_ok=True)
     JSON_OUT.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-    MARKDOWN_OUT.write_text(render_markdown(scores, diffs, commands), encoding="utf-8")
+    MARKDOWN_OUT.write_text(render_markdown(scores, diffs, commands, models, runtime_rows), encoding="utf-8")
     print(f"Wrote {rel(MARKDOWN_OUT)}")
     print(f"Wrote {rel(JSON_OUT)}")
 

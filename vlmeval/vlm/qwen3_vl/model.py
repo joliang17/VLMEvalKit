@@ -84,6 +84,7 @@ class Qwen3VLChat(Qwen3VLPromptMixin, BaseModel):
         min_pixels: int | None = None,
         max_pixels: int | None = None,
         total_pixels: int | None = None,
+        enable_thinking: bool | None = None,
         max_new_tokens: int = 32768,
         top_p: float = 0.8,
         top_k: int = 20,
@@ -109,6 +110,7 @@ class Qwen3VLChat(Qwen3VLPromptMixin, BaseModel):
         self.min_pixels = min_pixels
         self.max_pixels = max_pixels
         self.total_pixels = total_pixels
+        self.enable_thinking = enable_thinking
         self.max_new_tokens = max_new_tokens
         self.top_k = top_k
         self.top_p = top_p
@@ -192,6 +194,7 @@ class Qwen3VLChat(Qwen3VLPromptMixin, BaseModel):
                     seed=0,
                     gpu_memory_utilization=kwargs.get("gpu_utils", 0.9),
                     trust_remote_code=True,
+                    enforce_eager=kwargs.get("enforce_eager", False),
                 )
         else:
             if listinstr(['omni'], model_path.lower()):
@@ -205,6 +208,16 @@ class Qwen3VLChat(Qwen3VLPromptMixin, BaseModel):
             self.model.eval()
 
         torch.cuda.empty_cache()
+
+    def _apply_chat_template(self, messages, *, add_generation_prompt: bool, tokenize: bool):
+        kwargs = dict(tokenize=tokenize, add_generation_prompt=add_generation_prompt)
+        if self.enable_thinking is not None:
+            kwargs["enable_thinking"] = self.enable_thinking
+        try:
+            return self.processor.apply_chat_template(messages, **kwargs)
+        except TypeError:
+            kwargs.pop("enable_thinking", None)
+            return self.processor.apply_chat_template(messages, **kwargs)
 
     def _prepare_content(self, inputs: list[dict[str, str]], dataset: str | None = None) -> list[dict[str, str]]:
         content = []
@@ -291,7 +304,7 @@ class Qwen3VLChat(Qwen3VLPromptMixin, BaseModel):
 
         if is_omni:
             # For Qwen3-Omni, messages is a list of dicts
-            text = self.processor.apply_chat_template(messages, add_generation_prompt=True, tokenize=False)
+            text = self._apply_chat_template(messages, add_generation_prompt=True, tokenize=False)
             audios, images, videos = process_mm_info(messages, use_audio_in_video=self.use_audio_in_video)
             inputs = self.processor(
                 text=text,
@@ -303,7 +316,7 @@ class Qwen3VLChat(Qwen3VLPromptMixin, BaseModel):
                 use_audio_in_video=self.use_audio_in_video,
             )
         else:
-            text = self.processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+            text = self._apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
             images, videos, video_kwargs = process_vision_info(
                 messages,
                 image_patch_size=16,
@@ -408,7 +421,7 @@ class Qwen3VLChat(Qwen3VLPromptMixin, BaseModel):
         if self.verbose:
             print(f'\033[31m{messages}\033[0m')
 
-        text = self.processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+        text = self._apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
         if is_omni:
             audios, image_inputs, video_inputs = process_mm_info(messages, use_audio_in_video=self.use_audio_in_video)
         else:

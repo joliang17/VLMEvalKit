@@ -1771,7 +1771,8 @@ class LogicVista(ImageBaseDataset):
             data['hit'] = [ans[idx]['hit'] for idx in data['index']]
 
             dump(data, storage)
-        if osp.exists(storage):
+        storage_pkl = storage.rsplit('.', 1)[0] + '.pkl'
+        if osp.exists(storage) or osp.exists(storage_pkl):
             accuracy_scores = evaluate_logicvista(storage)
             score_pth = get_intermediate_file_path(storage, '_score', 'csv')
             dump(accuracy_scores, score_pth)

@@ -48,27 +48,54 @@ def is_result_artifact(path):
 
 def active_work_dirs():
     try:
-        out = subprocess.check_output(["ps", "-eo", "cmd="], text=True)
+        out = subprocess.check_output(["ps", "-eo", "pid=,cmd="], text=True)
     except Exception:
         return []
     roots = []
     for line in out.splitlines():
-        if "run.py" not in line or "--work-dir" not in line:
+        line = line.strip()
+        if not line:
             continue
-        if "organize_curated_by_model.py" in line:
-            continue
+        pid_text, _, cmdline = line.partition(" ")
         try:
-            parts = shlex.split(line)
+            pid = int(pid_text)
         except ValueError:
             continue
-        for idx, part in enumerate(parts[:-1]):
-            if part == "--work-dir":
-                path = Path(parts[idx + 1]).resolve()
-                try:
-                    path.relative_to(ROOT.resolve())
-                except ValueError:
+        if "organize_curated_by_model.py" in cmdline:
+            continue
+        try:
+            parts = shlex.split(cmdline)
+        except ValueError:
+            continue
+        if "run.py" in cmdline and "--work-dir" in parts:
+            for idx, part in enumerate(parts[:-1]):
+                if part == "--work-dir":
+                    path = Path(parts[idx + 1]).resolve()
+                    try:
+                        path.relative_to(ROOT.resolve())
+                    except ValueError:
+                        continue
+                    roots.append(path)
+        if "run_tiktok_llm_judge_batch.py" in cmdline:
+            try:
+                raw_env = Path(f"/proc/{pid}/environ").read_bytes()
+            except OSError:
+                continue
+            env = {}
+            for item in raw_env.split(b"\0"):
+                if b"=" not in item:
                     continue
-                roots.append(path)
+                key, value = item.split(b"=", 1)
+                env[key.decode(errors="ignore")] = value.decode(errors="ignore")
+            work_dir = env.get("WORK_DIR")
+            if not work_dir:
+                continue
+            path = Path(work_dir).resolve()
+            try:
+                path.relative_to(ROOT.resolve())
+            except ValueError:
+                continue
+            roots.append(path)
     return sorted(set(roots), key=lambda p: len(str(p)), reverse=True)
 
 
