@@ -258,13 +258,23 @@ def get_judge_kwargs(dataset_name, dataset_type, args):
     else:
         retry = args.retry
 
+    extra_judge_args = {}
+    if args.judge_args:
+        try:
+            extra_judge_args = json.loads(args.judge_args)
+        except json.JSONDecodeError as e:
+            raise ValueError(f'Invalid --judge-args JSON: {args.judge_args!r}') from e
+
     judge_kwargs = {
         'nproc': nproc,
         'verbose': args.verbose,
         'retry': retry,
         'timeout': args.judge_timeout,
-        **(json.loads(args.judge_args) if args.judge_args else {}),
+        **extra_judge_args,
     }
+
+    if args.judge_provider is not None:
+        judge_kwargs['provider'] = args.judge_provider
 
     if args.judge_base_url:
         judge_kwargs['api_base'] = f"{args.judge_base_url.rstrip('/')}/chat/completions"
@@ -476,6 +486,8 @@ You can launch the evaluation by setting either --data and --model or --config.
     # Judge Args
     parser.add_argument('--judge', type=str, default=None)
     parser.add_argument('--judge-args', type=str, default=None, help='Judge arguments in JSON format')
+    parser.add_argument('--judge-provider', type=str, default=None,
+                        help='Judge provider name. Overrides provider set in --judge-args.')
     parser.add_argument('--judge-base-url', type=str, default=None, help='Base URL of judge API')
     parser.add_argument('--judge-key', type=str, default=None, help='API key for judge model')
     parser.add_argument('--judge-api-nproc', type=int, default=None,
