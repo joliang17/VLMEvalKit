@@ -4,6 +4,27 @@
 
 Use vLLM for both baseline and trained-model evaluation runs unless explicitly asked to use a different inference backend.
 
+- For Qwen3-VL-2B baseline and trained-model runs, use the canonical dynamic
+  VLMEvalKit setting unless the user explicitly asks for fixed-token or another
+  generation setup:
+
+```bash
+GPU_IDS=2 \
+MODEL_NAME=qwen3vl2b_my_model_vlmeval_dynamic_temp0_8192 \
+MODEL_PATH=/path/to/model-or-merged-adapter \
+DATASETS=BLINK,MMStar,MMBench_DEV_EN,VStarBench,MathVista_MINI \
+MODE=all \
+BACKGROUND=1 \
+bash shell_scripts/eval_qwen3vl2b_dynamic_temp0_8192.sh
+```
+
+This script fixes the current comparison setting:
+`temperature=0.0`, `max_new_tokens=8192`, `use_custom_prompt=false`,
+`use_vllm=true`, `min_pixels=1003520`, `max_pixels=12845056`, `top_p=0.8`,
+`top_k=20`, and `presence_penalty=1.5`. Use `MODE=infer` for inference only
+and `MODE=eval` for scoring existing prediction files with normal VLMEvalKit
+matching plus GPT judge where needed.
+
 - For baseline Qwen3-VL-4B-Instruct runs, prefer:
 
 ```bash
