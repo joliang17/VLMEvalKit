@@ -393,7 +393,7 @@ def extract_answer_from_item(model, item, dataset_name=None):
             attempt_logs.append(
                 f'Attempt {attempt}: API failure; raw response: {ans}; valid choices: {set(choices)}'
             )
-            logger.warning('GPT API failed to answer. ')
+            logger.warning('GPT judge API failure: failed to obtain answer via API. ')
         else:
             if dataset_name is not None and 'LEGO' in dataset_name:
                 ret = can_infer_lego(ans, item['question_type'], choices)
@@ -405,9 +405,10 @@ def extract_answer_from_item(model, item, dataset_name=None):
                 attempt_logs.append(
                     f'Attempt {attempt}: failed to parse option; raw response: {ans}; valid choices: {set(choices)}'
                 )
+                answer_suffix = f', Answer is {item["answer"]}' if "answer" in item else ''
                 logger.warning(
-                    f'Failed to in infer: prediction is {ans}, choice labels are {set(choices)}'
-                    f', Answer is {item["answer"]}' if "answer" in item else ""
+                    'GPT judge parse failure: returned answer cannot be mapped to a valid option; '
+                    f'prediction is {ans}, choice labels are {set(choices)}{answer_suffix}'
                 )
         retry -= 1
 
