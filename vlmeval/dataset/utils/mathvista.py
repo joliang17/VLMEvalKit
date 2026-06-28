@@ -51,35 +51,13 @@ Model response: The correct answer is (B) 8/11.\n
 Extracted answer: B
 """
 
-    example_6 = """
-Hint: Please answer the question and provide the correct option letter, e.g., A, B, C, D, at the end.\n
-Question: Is the function odd or even?\n
-Choices: (A) odd (B) even\n
-Model response: The function is neither odd nor even. None of the choices is correct. I think the answer might be B, but that is wrong.\n
-Extracted answer: NO_ANSWER
-"""
-
-    example_7 = """
-Hint: Please answer the question requiring an integer answer and provide the final value, e.g., 1, 2, 3, at the end.\n
-Question: What is the missing number?\n
-Model response: I will try several patterns. Maybe it is 4, but that does not work. Maybe it is 6, but that also does not work. Let me try again. Maybe it is 4, but that does not work.\n
-Extracted answer: NO_ANSWER
-"""
-
-    return [example_1, example_2, example_3, example_4, example_5, example_6, example_7]
+    return [example_1, example_2, example_3, example_4, example_5]
 
 
 def build_mathvista_gpt4_prompt(line):
     task_description = """
 Please read the following example.
-Then extract the answer from the model response and type it at the end of the prompt.
-Output exactly one extracted answer and no explanation.
-Only extract an answer when the model response ends with a stable, unambiguous final answer.
-Output NO_ANSWER if the response is cut off, reaches the token limit, loops, repeats itself, or keeps reasoning without a final answer.
-Output NO_ANSWER if the response gives multiple possible answers, changes its answer, or repeatedly hesitates between answers.
-Output NO_ANSWER if the response contradicts, rejects, or walks back its own selected answer.
-Output NO_ANSWER if the response says none of the provided choices is correct, the correct answer is not listed, or the problem/options may be wrong.
-Do not infer, guess, or repair an answer from earlier reasoning when the final response is unstable.\n
+Then extract the answer from the model response and type it at the end of the prompt.\n
 """
     question = line['question']
     prediction = str(line['prediction'])
@@ -101,8 +79,6 @@ def post_check(line, prefetch=False):
     res = None
     ans = line['answer']
     response = line['prediction'] if prefetch else line['res']
-    if str(response).strip().upper() == 'NO_ANSWER':
-        return False
     try:
         if line['question_type'] == 'multi_choice':
             ans = line['answer_option']

@@ -33,19 +33,11 @@ with only deterministic generation and output length changed. Use `MODE=infer`
 for inference only and `MODE=eval` for scoring existing prediction files with
 normal VLMEvalKit matching plus GPT judge where needed.
 
-For MathVista / MathVista_MINI scoring, the LLM judge is used only as answer
-extraction after direct prefetch fails. Keep the MathVista extraction prompt in
-`vlmeval/dataset/utils/mathvista.py` strict: it must instruct the judge to emit
-exactly one extracted answer with no explanation, to output `NO_ANSWER` when the
-model response has no clear final answer, and to output `NO_ANSWER` when the
-model says none of the provided choices is correct. Treat long responses that
-hit the generation limit, loop, repeat themselves, continue reasoning without a
-stable final answer, switch between multiple answers, hesitate repeatedly, or
-contradict/walk back their own selected answer as `NO_ANSWER`. Do not extract an
-answer from earlier reasoning if the final response is unstable. `NO_ANSWER` is
-counted as wrong. Keep MathVista judge calls at `temperature=0`; do not restore
-retry-time temperature schedules such as `temperature=i * 0.5`, because they
-introduce score drift on identical model predictions.
+For MathVista / MathVista_MINI scoring, use the upstream VLMEvalKit default
+answer-extraction prompt in `vlmeval/dataset/utils/mathvista.py`. The LLM judge
+is used only as answer extraction after direct prefetch fails, with the default
+five in-context examples. Keep MathVista judge calls at `temperature=0` for
+repeatability.
 
 When rerunning MathVista scoring to check reproducibility or after changing the
 judge prompt, reuse the inference predictions but do not reuse old judge
