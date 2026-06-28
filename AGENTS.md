@@ -4,6 +4,12 @@
 
 Use vLLM for both baseline and trained-model evaluation runs unless explicitly asked to use a different inference backend.
 
+All new Qwen3-VL-2B evaluation comparisons should use the canonical
+`dynamic_temp0_8192` setting below unless the user explicitly requests a
+fixed-token/mechanism ablation or a different generation setup. Do not mix these
+results with older `dynamic-default`, fixed-token, `temperature=0.7`, or
+`max_new_tokens=4096` runs in the same comparison table.
+
 - For Qwen3-VL-2B baseline and trained-model runs, use the canonical dynamic
   VLMEvalKit setting unless the user explicitly asks for fixed-token or another
   generation setup:
@@ -20,10 +26,53 @@ bash shell_scripts/eval_qwen3vl2b_dynamic_temp0_8192.sh
 
 This script fixes the current comparison setting:
 `temperature=0.0`, `max_new_tokens=8192`, `use_custom_prompt=false`,
-`use_vllm=true`, `min_pixels=1003520`, `max_pixels=12845056`, `top_p=0.8`,
-`top_k=20`, and `presence_penalty=1.5`. Use `MODE=infer` for inference only
-and `MODE=eval` for scoring existing prediction files with normal VLMEvalKit
-matching plus GPT judge where needed.
+`use_vllm=true`, `top_p=0.8`, `top_k=20`, and `presence_penalty=1.5`.
+Do not set `min_pixels` or `max_pixels` for this canonical dynamic setting;
+it should match the VLMEvalKit built-in Qwen3-VL-2B visual resize behavior,
+with only deterministic generation and output length changed. Use `MODE=infer`
+for inference only and `MODE=eval` for scoring existing prediction files with
+normal VLMEvalKit matching plus GPT judge where needed.
+
+For MathVista / MathVista_MINI scoring, the LLM judge is used only as answer
+extraction after direct prefetch fails. Keep the MathVista extraction prompt in
+`vlmeval/dataset/utils/mathvista.py` strict: it must instruct the judge to emit
+exactly one extracted answer with no explanation, to output `NO_ANSWER` when the
+model response has no clear final answer, and to output `NO_ANSWER` when the
+model says none of the provided choices is correct. Treat long responses that
+hit the generation limit, loop, repeat themselves, continue reasoning without a
+stable final answer, switch between multiple answers, hesitate repeatedly, or
+contradict/walk back their own selected answer as `NO_ANSWER`. Do not extract an
+answer from earlier reasoning if the final response is unstable. `NO_ANSWER` is
+counted as wrong. Keep MathVista judge calls at `temperature=0`; do not restore
+retry-time temperature schedules such as `temperature=i * 0.5`, because they
+introduce score drift on identical model predictions.
+
+When rerunning MathVista scoring to check reproducibility or after changing the
+judge prompt, reuse the inference predictions but do not reuse old judge
+auxiliary files:
+
+```bash
+GPU_IDS=0 \
+DATASETS=MathVista_MINI \
+MODEL_NAME=qwen3vl2b_base_mathvista_temp0_8192 \
+MODE=eval \
+REUSE=1 \
+REUSE_AUX=infer \
+BACKGROUND=1 \
+bash shell_scripts/eval_qwen3vl2b_dynamic_temp0_8192.sh
+```
+
+This avoids rerunning vLLM inference while forcing a fresh MathVista extraction
+pass under the current prompt. `REUSE_AUX=all` may reuse stale `*_gpt-*.pkl` or
+`*_gpt-*.xlsx` judge outputs and should not be used when validating judge prompt
+changes.
+
+Canonical scoring is **normal VLMEvalKit matching/scoring plus GPT judge
+fallback only when the benchmark evaluator cannot decide by direct extraction,
+prefetch, exact/rule matching, or the benchmark's normal deterministic scorer**.
+This is not LLM-only judging. Do not use `tools/run_llm_only_eval.py` or
+`*_llm_only*` outputs for the main result unless the user explicitly requests an
+LLM-only audit.
 
 - For baseline Qwen3-VL-4B-Instruct runs, prefer:
 
@@ -46,12 +95,15 @@ GPU_IDS=0,1 CKPT_MODE=latest USE_TIKTOK_JUDGE=1 shell_scripts/eval_qwen3vl4b_tra
 ```bash
 --judge gpt-5.4-mini-2026-03-17 \
 --judge-args '{"provider":"tiktok_azure"}' \
---judge-api-nproc 32 \
+--judge-api-nproc 8 \
 --judge-retry 6 \
 --judge-timeout 600
 ```
 
-The helper scripts above already pass these judge settings when `USE_TIKTOK_JUDGE=1`.
+The canonical 2B script above already passes these judge settings in `MODE=all`
+and `MODE=eval`. Keep `KEY_CONF` pointed at
+`${OPSD_ROOT}/config/key.conf`; on this machine that is
+`/mnt/bn/tns-algo-video-vlm-ruby/yijunliang/project/opsd/config/key.conf`.
 
 ## Evaluation Result Organization
 
@@ -86,8 +138,17 @@ Maintain the human-facing result report at:
 ```text
 outputs_vllm_curated/experiment_results.md
 outputs_vllm_curated/experiment_results_summary.json
+outputs_vllm_curated/evaluation_process_status.md
 ```
 
 - Treat `tools/render_experiment_report.py` as the source of truth for regenerating the Markdown and JSON summary; do not edit the Markdown report by hand.
 - The report should include VLLM accuracies, `running` / `missing` status, and normal-vs-LLM-only disagreement counts.
 - For `qwen3vl4b_trained_ckpt152` on `MMBench_DEV_EN`, prefer the completed raw rerun JSONL under `outputs_vllm_curated/analysis/qwen3vl4b_trained_ckpt152_mmbdev_llm_judge_raw_rerun/` over the old cached LLM-only result when computing disagreement counts.
+
+Maintain the process-status table at `outputs_vllm_curated/evaluation_process_status.md`.
+
+- Whenever creating, queuing, restarting, stopping, completing, or discovering failure for any evaluation or inference job, update `evaluation_process_status.md` in the same turn.
+- The status table should state, per experiment/model, whether it is running inference, running evaluation/scoring, queued/waiting for a GPU, completed/idle, failed, or missing work.
+- Include the relevant tmux session name, GPU assignment, work directory, current dataset, and a short note for failures when available.
+- If no evaluation or inference process is active, explicitly record that running inference and running evaluation/scoring are both `none`.
+- After refreshing the process-status table, regenerate `experiment_results.md` and `experiment_results_summary.json` when result files or running/missing statuses changed.

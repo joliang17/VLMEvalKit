@@ -10,8 +10,6 @@
 #   top_k=20
 #   repetition_penalty=1.0
 #   presence_penalty=1.5
-#   min_pixels=1003520
-#   max_pixels=12845056
 #
 # Example:
 #   GPU_IDS=2 \
@@ -55,6 +53,7 @@ DATASETS="${DATASETS:-BLINK,MMStar,MMBench_DEV_EN,VStarBench,MathVista_MINI}"
 WORK_DIR="${WORK_DIR:-${REPO_ROOT}/outputs_vllm_curated/vlmeval_dynamic_temp0_8192}"
 MODE="${MODE:-all}"
 REUSE="${REUSE:-1}"
+REUSE_AUX="${REUSE_AUX:-all}"
 BACKGROUND="${BACKGROUND:-0}"
 
 JUDGE="${JUDGE:-gpt-5.4-mini-2026-03-17}"
@@ -65,8 +64,6 @@ JUDGE_API_NPROC="${JUDGE_API_NPROC:-8}"
 JUDGE_RETRY="${JUDGE_RETRY:-6}"
 JUDGE_TIMEOUT="${JUDGE_TIMEOUT:-600}"
 
-MIN_PIXELS="${MIN_PIXELS:-1003520}"
-MAX_PIXELS="${MAX_PIXELS:-12845056}"
 MAX_NEW_TOKENS="${MAX_NEW_TOKENS:-8192}"
 TEMPERATURE="${TEMPERATURE:-0.0}"
 TOP_P="${TOP_P:-0.8}"
@@ -91,7 +88,7 @@ mkdir -p "${WORK_DIR}/configs" "${WORK_DIR}/batch_logs"
 CONFIG_FILE="${WORK_DIR}/configs/${MODEL_NAME}.json"
 
 python - "${CONFIG_FILE}" "${MODEL_NAME}" "${MODEL_PATH}" \
-  "${MIN_PIXELS}" "${MAX_PIXELS}" "${MAX_NEW_TOKENS}" "${TEMPERATURE}" \
+  "${MAX_NEW_TOKENS}" "${TEMPERATURE}" \
   "${TOP_P}" "${TOP_K}" "${REPETITION_PENALTY}" "${PRESENCE_PENALTY}" <<'PY'
 import json
 import sys
@@ -100,23 +97,19 @@ import sys
     config_file,
     model_name,
     model_path,
-    min_pixels,
-    max_pixels,
     max_new_tokens,
     temperature,
     top_p,
     top_k,
     repetition_penalty,
     presence_penalty,
-) = sys.argv[1:12]
+) = sys.argv[1:10]
 
 config = {
     "model": {
         model_name: {
             "class": "Qwen3VLChat",
             "model_path": model_path,
-            "min_pixels": int(min_pixels),
-            "max_pixels": int(max_pixels),
             "use_custom_prompt": False,
             "use_vllm": True,
             "temperature": float(temperature),
@@ -147,6 +140,7 @@ CMD=(
 
 if [[ "${REUSE}" == "1" ]]; then
   CMD+=(--reuse)
+  CMD+=(--reuse-aux "${REUSE_AUX}")
 fi
 
 if [[ "${MODE}" != "infer" ]]; then
@@ -169,7 +163,8 @@ echo "  mode:             ${MODE}"
 echo "  cuda devices:     ${CUDA_VISIBLE_DEVICES:-all visible}"
 echo "  max_new_tokens:   ${MAX_NEW_TOKENS}"
 echo "  temperature:      ${TEMPERATURE}"
-echo "  pixels:           min=${MIN_PIXELS}, max=${MAX_PIXELS}"
+echo "  reuse_aux:        ${REUSE_AUX}"
+echo "  pixels:           min=${MIN_PIXELS:-unset (model default)}, max=${MAX_PIXELS:-unset (model default)}"
 echo "  custom_prompt:    false"
 
 if [[ "${BACKGROUND}" == "1" ]]; then
