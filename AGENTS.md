@@ -10,9 +10,44 @@ fixed-token/mechanism ablation or a different generation setup. Do not mix these
 results with older `dynamic-default`, fixed-token, `temperature=0.7`, or
 `max_new_tokens=4096` runs in the same comparison table.
 
-- For Qwen3-VL-2B baseline and trained-model runs, use the canonical dynamic
-  VLMEvalKit setting unless the user explicitly asks for fixed-token or another
-  generation setup:
+- For Qwen3-VL-2B baseline and trained-model runs that need merge, inference,
+  and fresh normal scoring in one command, prefer:
+
+```bash
+GPU_IDS=2 \
+MODEL_NAME=qwen3vl2b_my_model_temp0_4096 \
+MODEL_PATH=/path/to/model-or-merged-adapter \
+MAX_NEW_TOKENS=4096 \
+BACKGROUND=1 \
+bash shell_scripts/eval_merge_infer_normal_score.sh
+```
+
+For an unmerged LoRA checkpoint, pass `CKPT_PATH` instead of `MODEL_PATH`; the
+script merges it to `${CKPT_PATH}-merged` via `${UNSUP_ROOT}/eval/merge.py` if
+needed:
+
+```bash
+GPU_IDS=2 \
+MODEL_NAME=qwen3vl2b_my_model_temp0_8192 \
+CKPT_PATH=/path/to/checkpoint-300 \
+MAX_NEW_TOKENS=8192 \
+BACKGROUND=1 \
+bash shell_scripts/eval_merge_infer_normal_score.sh
+```
+
+This script runs `run.py --mode infer`, then copies each prediction workbook to
+`${WORK_DIR}/normal_scoring/` and recomputes normal scoring from fresh auxiliary
+files. That path preserves benchmark direct extraction / matching / prefetch and
+uses LLM judge only as normal fallback. It clears `VLMEVAL_MCQ_LLM_ONLY` and
+`VLMEVAL_MATHVISTA_LLM_ONLY` through `tools/run_normal_eval.py`. Keep
+`MAX_NEW_TOKENS` to `4096` or `8192`, `TEMPERATURE=0.0`,
+`JUDGE_TEMPERATURE=0.0`, and `KEY_CONF=${OPSD_ROOT}/config/key.conf` unless the
+user explicitly requests a different setup.
+
+- For Qwen3-VL-2B baseline and trained-model runs where the older single
+  VLMEvalKit `run.py --mode all/eval` flow is sufficient, use the canonical
+  dynamic VLMEvalKit setting unless the user explicitly asks for fixed-token or
+  another generation setup:
 
 ```bash
 GPU_IDS=2 \
@@ -65,6 +100,12 @@ prefetch, exact/rule matching, or the benchmark's normal deterministic scorer**.
 This is not LLM-only judging. Do not use `tools/run_llm_only_eval.py` or
 `*_llm_only*` outputs for the main result unless the user explicitly requests an
 LLM-only audit.
+
+For one-off fresh normal scoring on existing predictions, use
+`tools/run_normal_eval.py` on a copied prediction file so stale `*_gpt-*.pkl`,
+`*_gpt-*.xlsx`, `*_acc.csv`, or `*_score.csv` files cannot be reused. Set
+`--temperature 0.0`, `--provider tiktok_azure`, and `--key-conf
+${OPSD_ROOT}/config/key.conf` for Azure judge calls.
 
 - For baseline Qwen3-VL-4B-Instruct runs, prefer:
 

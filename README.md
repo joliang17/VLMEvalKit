@@ -50,6 +50,40 @@ English | [简体中文](/docs/zh-CN/README_zh-CN.md) | [日本語](/docs/ja/REA
 
 See [[QuickStart](/docs/en/Quickstart.md) | [快速开始](/docs/zh-CN/Quickstart.md)] for a quick start guide.
 
+## Local Qwen3-VL Evaluation Script
+
+This checkout includes a local helper for Qwen3-VL evaluation runs that need to
+merge a LoRA checkpoint, run vLLM inference, and recompute normal scoring from
+fresh prediction copies:
+
+```bash
+GPU_IDS=4 \
+MODEL_NAME=my_qwen3vl2b_temp0_4096 \
+MODEL_PATH=/path/to/merged-model \
+MAX_NEW_TOKENS=4096 \
+BACKGROUND=1 \
+bash shell_scripts/eval_merge_infer_normal_score.sh
+```
+
+For an unmerged LoRA checkpoint, use `CKPT_PATH` instead of `MODEL_PATH`; the
+script merges it to `${CKPT_PATH}-merged` before inference:
+
+```bash
+GPU_IDS=4 \
+MODEL_NAME=my_qwen3vl2b_temp0_8192 \
+CKPT_PATH=/path/to/checkpoint-300 \
+MAX_NEW_TOKENS=8192 \
+BACKGROUND=1 \
+bash shell_scripts/eval_merge_infer_normal_score.sh
+```
+
+The script supports `MAX_NEW_TOKENS=4096` or `8192`, fixes generation
+temperature to `0.0` by default, uses vLLM, and writes normal scoring outputs to
+`${WORK_DIR}/normal_scoring/`. Normal scoring means benchmark rule/exact
+matching plus LLM judge fallback where the upstream evaluator needs it, not
+LLM-only judging. Azure judge credentials are loaded from
+`${OPSD_ROOT}/config/key.conf` by default.
+
 ## 📊 Datasets, Models, and Evaluation Results
 
 ### Evaluation Results
