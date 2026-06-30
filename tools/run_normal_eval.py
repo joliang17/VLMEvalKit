@@ -16,7 +16,7 @@ def main():
     parser.add_argument("--retry", type=int, default=6)
     parser.add_argument("--timeout", type=int, default=600)
     parser.add_argument("--temperature", type=float, default=0.0)
-    parser.add_argument("--max-tokens", type=int, default=2048)
+    parser.add_argument("--max-tokens", type=int, default=None)
     parser.add_argument("--key-conf", default="")
     args = parser.parse_args()
 
@@ -30,17 +30,19 @@ def main():
     print(f"VLMEVAL_MATHVISTA_LLM_ONLY={os.environ.get('VLMEVAL_MATHVISTA_LLM_ONLY', '')}", flush=True)
 
     dataset = build_dataset(args.dataset)
-    result = dataset.evaluate(
-        str(pred),
+    judge_kwargs = dict(
         model=args.judge,
         provider=args.provider,
         nproc=args.nproc,
         retry=args.retry,
         timeout=args.timeout,
         temperature=args.temperature,
-        max_tokens=args.max_tokens,
         key_conf=args.key_conf or None,
     )
+    if args.max_tokens is not None:
+        judge_kwargs["max_tokens"] = args.max_tokens
+
+    result = dataset.evaluate(str(pred), **judge_kwargs)
     if hasattr(result, "to_dict"):
         result = result.to_dict(orient="records")
     print("RESULT_JSON=" + json.dumps(result), flush=True)

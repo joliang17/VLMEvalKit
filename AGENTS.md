@@ -4,11 +4,11 @@
 
 Use vLLM for both baseline and trained-model evaluation runs unless explicitly asked to use a different inference backend.
 
-All new Qwen3-VL-2B evaluation comparisons should use the canonical
-`dynamic_temp0_8192` setting below unless the user explicitly requests a
-fixed-token/mechanism ablation or a different generation setup. Do not mix these
-results with older `dynamic-default`, fixed-token, `temperature=0.7`, or
-`max_new_tokens=4096` runs in the same comparison table.
+All new Qwen3-VL-2B evaluation comparisons should use the default
+`qwen3vl2b_temp0_4096_generic` setting below unless the user explicitly requests
+an `8192` output length, a fixed-token/mechanism ablation, or a different
+generation setup. Do not mix these results with older `dynamic-default`,
+`temperature=0.7`, or `max_new_tokens=8192` runs in the same comparison table.
 
 - For Qwen3-VL-2B baseline and trained-model runs that need merge, inference,
   and fresh normal scoring in one command, prefer:
@@ -17,9 +17,8 @@ results with older `dynamic-default`, fixed-token, `temperature=0.7`, or
 GPU_IDS=2 \
 MODEL_NAME=qwen3vl2b_my_model_temp0_4096 \
 MODEL_PATH=/path/to/model-or-merged-adapter \
-MAX_NEW_TOKENS=4096 \
 BACKGROUND=1 \
-bash shell_scripts/eval_merge_infer_normal_score.sh
+bash shell_scripts/eval_model_temp0_4096.sh
 ```
 
 For an unmerged LoRA checkpoint, pass `CKPT_PATH` instead of `MODEL_PATH`; the
@@ -28,11 +27,10 @@ needed:
 
 ```bash
 GPU_IDS=2 \
-MODEL_NAME=qwen3vl2b_my_model_temp0_8192 \
+MODEL_NAME=qwen3vl2b_my_model_temp0_4096 \
 CKPT_PATH=/path/to/checkpoint-300 \
-MAX_NEW_TOKENS=8192 \
 BACKGROUND=1 \
-bash shell_scripts/eval_merge_infer_normal_score.sh
+bash shell_scripts/eval_model_temp0_4096.sh
 ```
 
 This script runs `run.py --mode infer`, then copies each prediction workbook to
@@ -40,14 +38,16 @@ This script runs `run.py --mode infer`, then copies each prediction workbook to
 files. That path preserves benchmark direct extraction / matching / prefetch and
 uses LLM judge only as normal fallback. It clears `VLMEVAL_MCQ_LLM_ONLY` and
 `VLMEVAL_MATHVISTA_LLM_ONLY` through `tools/run_normal_eval.py`. Keep
-`MAX_NEW_TOKENS` to `4096` or `8192`, `TEMPERATURE=0.0`,
-`JUDGE_TEMPERATURE=0.0`, and `KEY_CONF=${OPSD_ROOT}/config/key.conf` unless the
-user explicitly requests a different setup.
+`MAX_NEW_TOKENS=4096`, `TEMPERATURE=0.0`, `JUDGE_TEMPERATURE=0.0`, and
+`KEY_CONF=${OPSD_ROOT}/config/key.conf` unless the user explicitly requests a
+different setup. `JUDGE_MAX_TOKENS` is empty by default in
+`eval_model_temp0_4096.sh`, so MathVista / MathVerse / MathVision-style
+evaluators can use their dataset-internal judge token limits without duplicate
+`max_tokens` errors.
 
 - For Qwen3-VL-2B baseline and trained-model runs where the older single
-  VLMEvalKit `run.py --mode all/eval` flow is sufficient, use the canonical
-  dynamic VLMEvalKit setting unless the user explicitly asks for fixed-token or
-  another generation setup:
+  VLMEvalKit `run.py --mode all/eval` flow is sufficient, use the older
+  dynamic 8192 script only when the user explicitly asks for that setting:
 
 ```bash
 GPU_IDS=2 \
@@ -59,10 +59,10 @@ BACKGROUND=1 \
 bash shell_scripts/eval_qwen3vl2b_dynamic_temp0_8192.sh
 ```
 
-This script fixes the current comparison setting:
+That older script fixes:
 `temperature=0.0`, `max_new_tokens=8192`, `use_custom_prompt=false`,
 `use_vllm=true`, `top_p=0.8`, `top_k=20`, and `presence_penalty=1.5`.
-Do not set `min_pixels` or `max_pixels` for this canonical dynamic setting;
+Do not set `min_pixels` or `max_pixels` for that dynamic setting;
 it should match the VLMEvalKit built-in Qwen3-VL-2B visual resize behavior,
 with only deterministic generation and output length changed. Use `MODE=infer`
 for inference only and `MODE=eval` for scoring existing prediction files with
@@ -100,6 +100,25 @@ prefetch, exact/rule matching, or the benchmark's normal deterministic scorer**.
 This is not LLM-only judging. Do not use `tools/run_llm_only_eval.py` or
 `*_llm_only*` outputs for the main result unless the user explicitly requests an
 LLM-only audit.
+
+Current default setting: `qwen3vl2b_temp0_4096_generic`. It matches the
+completed base / dyn-res / dyn-qvis / dyn-noimg reference runs:
+`temperature=0.0`, `max_new_tokens=4096`, `use_custom_prompt=false`,
+`use_vllm=true`, `top_p=0.8`, `top_k=20`, `repetition_penalty=1.0`,
+`presence_penalty=1.5`, and normal VLMEvalKit scoring with TikTok Azure judge
+fallback at `temperature=0.0`. Use:
+
+```bash
+GPU_IDS=0 \
+MODEL_NAME=qwen3vl2b_base_math_more_temp0_4096 \
+DATASETS=MMMU_DEV_VAL,MathVerse_MINI,WeMath,MathVision \
+BACKGROUND=1 \
+bash shell_scripts/eval_model_temp0_4096.sh
+```
+
+Override `DATASETS=...` for additional benchmarks. Set
+`JUDGE_MAX_TOKENS=2048` only for benchmarks where an explicit judge token cap is
+required and known not to conflict.
 
 For one-off fresh normal scoring on existing predictions, use
 `tools/run_normal_eval.py` on a copied prediction file so stale `*_gpt-*.pkl`,

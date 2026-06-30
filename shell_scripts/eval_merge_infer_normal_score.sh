@@ -75,7 +75,7 @@ JUDGE_API_NPROC="${JUDGE_API_NPROC:-8}"
 JUDGE_RETRY="${JUDGE_RETRY:-6}"
 JUDGE_TIMEOUT="${JUDGE_TIMEOUT:-600}"
 JUDGE_TEMPERATURE="${JUDGE_TEMPERATURE:-0.0}"
-JUDGE_MAX_TOKENS="${JUDGE_MAX_TOKENS:-2048}"
+JUDGE_MAX_TOKENS="${JUDGE_MAX_TOKENS-2048}"
 KEY_CONF="${KEY_CONF:-${OPSD_ROOT}/config/key.conf}"
 export KEY_CONF
 
@@ -181,7 +181,7 @@ echo "  config:           ${CONFIG_FILE}"
 echo "  cuda devices:     ${CUDA_VISIBLE_DEVICES:-all visible}"
 echo "  max_new_tokens:   ${MAX_NEW_TOKENS}"
 echo "  temperature:      ${TEMPERATURE}"
-echo "  judge:            ${JUDGE} (${JUDGE_PROVIDER}), temp=${JUDGE_TEMPERATURE}"
+echo "  judge:            ${JUDGE} (${JUDGE_PROVIDER}), temp=${JUDGE_TEMPERATURE}, max_tokens=${JUDGE_MAX_TOKENS:-dataset default}"
 echo "  key_conf:         ${KEY_CONF}"
 
 "${INFER_CMD[@]}"
@@ -207,18 +207,22 @@ for ds in "${DATASET_ARGS[@]}"; do
   log="${WORK_DIR}/normal_scoring/${MODEL_NAME}_${ds}_normal_${JUDGE}.log"
   cp -f "${src}" "${pred}"
   echo "Normal scoring ${ds}: ${pred}"
-  /usr/bin/python -u tools/run_normal_eval.py \
-    --dataset "${ds}" \
-    --prediction-file "${pred}" \
-    --judge "${JUDGE}" \
-    --provider "${JUDGE_PROVIDER}" \
-    --nproc "${JUDGE_API_NPROC}" \
-    --retry "${JUDGE_RETRY}" \
-    --timeout "${JUDGE_TIMEOUT}" \
-    --temperature "${JUDGE_TEMPERATURE}" \
-    --max-tokens "${JUDGE_MAX_TOKENS}" \
-    --key-conf "${KEY_CONF}" \
-    > "${log}" 2>&1
+  NORMAL_CMD=(
+    /usr/bin/python -u tools/run_normal_eval.py
+    --dataset "${ds}"
+    --prediction-file "${pred}"
+    --judge "${JUDGE}"
+    --provider "${JUDGE_PROVIDER}"
+    --nproc "${JUDGE_API_NPROC}"
+    --retry "${JUDGE_RETRY}"
+    --timeout "${JUDGE_TIMEOUT}"
+    --temperature "${JUDGE_TEMPERATURE}"
+    --key-conf "${KEY_CONF}"
+  )
+  if [[ -n "${JUDGE_MAX_TOKENS}" ]]; then
+    NORMAL_CMD+=(--max-tokens "${JUDGE_MAX_TOKENS}")
+  fi
+  "${NORMAL_CMD[@]}" > "${log}" 2>&1
   perl -0pi -e 's/API Key: [A-Za-z0-9_\-]+/API Key: [REDACTED]/g; s/sk-[A-Za-z0-9_\-]+/[REDACTED]/g' "${log}" || true
   grep 'RESULT_JSON=' "${log}" || true
 done
