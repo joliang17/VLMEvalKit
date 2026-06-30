@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# Generic Qwen3-VL-2B temp0/4096 eval entrypoint.
+#
+# Examples:
+#   # Merged model or base model path:
+#   GPU_IDS=0 MODEL_PATH=/path/to/merged MODEL_NAME=my_model \
+#     DATASETS=BLINK,MMStar bash shell_scripts/eval_model_temp0_4096.sh
+#
+#   # LoRA checkpoint; automatically merges to checkpoint-N-merged if needed:
+#   GPU_IDS=1 CKPT_PATH=/path/to/checkpoint-100 MODEL_NAME=my_ckpt100 \
+#     DATASETS=BLINK,MMStar,MMBench_DEV_EN,VStarBench,MathVista_MINI \
+#     BACKGROUND=1 bash shell_scripts/eval_model_temp0_4096.sh
+#
+# Positional shorthand:
+#   bash shell_scripts/eval_model_temp0_4096.sh /path/to/model_or_ckpt "BLINK,MMStar" 0 my_run
+
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "${REPO_ROOT}"
+
+INPUT_PATH="${1:-}"
+DATASETS_ARG="${2:-}"
+GPU_ARG="${3:-}"
+MODEL_NAME_ARG="${4:-}"
+
+OPSD_ROOT="${OPSD_ROOT:-$(cd "${REPO_ROOT}/.." && pwd)}"
+UNSUP_ROOT="${UNSUP_ROOT:-${OPSD_ROOT}/unsup-opsd}"
+CACHE_ROOT="${CACHE_ROOT:-${OPSD_ROOT}/../cache}"
+
+export EVAL_SETTING_VERSION="${EVAL_SETTING_VERSION:-qwen3vl2b_temp0_4096_generic}"
+export DATASETS="${DATASETS_ARG:-${DATASETS:-BLINK,MMStar,MMBench_DEV_EN,VStarBench,MathVista_MINI}}"
+export MAX_NEW_TOKENS="${MAX_NEW_TOKENS:-4096}"
+export TEMPERATURE="${TEMPERATURE:-0.0}"
+export TOP_P="${TOP_P:-0.8}"
+export TOP_K="${TOP_K:-20}"
+export REPETITION_PENALTY="${REPETITION_PENALTY:-1.0}"
+export PRESENCE_PENALTY="${PRESENCE_PENALTY:-1.5}"
+export JUDGE="${JUDGE:-gpt-5.4-mini-2026-03-17}"
+export JUDGE_PROVIDER="${JUDGE_PROVIDER:-tiktok_azure}"
+export JUDGE_TEMPERATURE="${JUDGE_TEMPERATURE:-0.0}"
+export JUDGE_MAX_TOKENS="${JUDGE_MAX_TOKENS:-}"
+export KEY_CONF="${KEY_CONF:-${OPSD_ROOT}/config/key.conf}"
+export REUSE="${REUSE:-1}"
+export REUSE_AUX="${REUSE_AUX:-all}"
+
+if [[ -n "${GPU_ARG}" ]]; then
+  export GPU_IDS="${GPU_ARG}"
+fi
+
+BASE_REPO_CACHE="${CACHE_ROOT}/transformers/models--Qwen--Qwen3-VL-2B-Instruct"
+export BASE_MODEL_PATH="${BASE_MODEL_PATH:-$(find "${BASE_REPO_CACHE}/snapshots" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort | tail -1)}"
+
+if [[ -n "${INPUT_PATH}" && -z "${MODEL_PATH:-}" && -z "${CKPT_PATH:-}" ]]; then
+  if [[ -f "${INPUT_PATH}/config.json" ]]; then
+    export MODEL_PATH="${INPUT_PATH}"
+  elif [[ -f "${INPUT_PATH}/adapter_config.json" ]]; then
+    export CKPT_PATH="${INPUT_PATH}"
+  else
+    echo "Input path is neither a merged/base model nor a LoRA checkpoint: ${INPUT_PATH}" >&2
+    echo "Expected config.json or adapter_config.json under the path." >&2
+    exit 1
+  fi
+fi
+
+if [[ -z "${MODEL_PATH:-}" && -z "${CKPT_PATH:-}" ]]; then
+  export MODEL_PATH="${BASE_MODEL_PATH}"
+fi
+
+if [[ -n "${MODEL_NAME_ARG}" ]]; then
+  export MODEL_NAME="${MODEL_NAME_ARG}"
+elif [[ -z "${MODEL_NAME:-}" ]]; then
+  source_path="${MODEL_PATH:-${CKPT_PATH:-${BASE_MODEL_PATH}}}"
+  base_name="$(basename "${source_path%/}")"
+  export MODEL_NAME="${base_name}_temp0_4096"
+fi
+
+export WORK_DIR="${WORK_DIR:-${REPO_ROOT}/outputs_vllm_curated/${MODEL_NAME}_${EVAL_SETTING_VERSION}_eval}"
+
+echo "Running generic temp0/4096 eval"
+echo "  model_name:       ${MODEL_NAME}"
+echo "  model_path:       ${MODEL_PATH:-<unset>}"
+echo "  ckpt_path:        ${CKPT_PATH:-<unset>}"
+echo "  base_model_path:  ${BASE_MODEL_PATH:-<unset>}"
+echo "  datasets:         ${DATASETS}"
+echo "  gpu_ids:          ${GPU_IDS:-all visible}"
+echo "  work_dir:         ${WORK_DIR}"
+echo "  max_new_tokens:   ${MAX_NEW_TOKENS}"
+echo "  temperature:      ${TEMPERATURE}"
+
+exec bash shell_scripts/eval_merge_infer_normal_score.sh
