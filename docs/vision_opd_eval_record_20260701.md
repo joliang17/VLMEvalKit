@@ -77,3 +77,35 @@ Note: the `visionopd` row below comes from the strict/rejudge path above. The ot
   `outputs_vllm_curated/remaining_vlmeval_20260630_2038/visionopd_hr4k_strict_rejudge_0701/preds/visionopd_qwen3vl2b_step65_temp0_4096_hr_judge_HRBench4K_normal_acc.csv`
 - HRBench8K:
   `outputs_vllm_curated/remaining_vlmeval_20260630_2038/hrbench_rejudge_gpt54_wait_0630/preds/visionopd_qwen3vl2b_step65_temp0_4096_hr_judge_HRBench8K_normal_acc.csv`
+
+## Targeted Reruns
+
+The following targeted reruns were launched on 2026-07-01 using the current default eval setting:
+
+- inference: `temperature=0.0`, `max_new_tokens=4096`
+- judge: `gpt-5.4-mini-2026-03-17`, provider `tiktok_azure`, `temperature=0.0`
+- scoring mode: `normal_scoring`
+
+| target | previous score | rerun score | delta | judge API failures | judge parse failures |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `visionopd` / `BLINK` | 47.5539 | 47.5013 | -0.0526 | 0 | 0 |
+| `baseline` / `MMBench_DEV_EN` | 0.6924 | 0.6942 | +0.0017 | 0 | 0 |
+| `Qwen3-VL-2B-Instruct` / `HRBench4K` | 0.71125 | 0.71125 | 0 | 0 | 0 |
+
+### Rerun Output Directories
+
+- `visionopd` / `BLINK`:
+  `outputs_vllm_curated/visionopd_step65_blink_rerun_20260701_qwen3vl2b_temp0_4096_generic_eval/normal_scoring`
+- `baseline` / `MMBench_DEV_EN`:
+  `outputs_vllm_curated/baseline_step65_mmbench_rerun_20260701_qwen3vl2b_temp0_4096_generic_eval/normal_scoring`
+- `Qwen3-VL-2B-Instruct` / `HRBench4K`:
+  `outputs_vllm_curated/qwen3vl2b_instruct_hrbench4k_rerun_20260701_qwen3vl2b_temp0_4096_generic_eval/normal_scoring`
+
+### Rerun Score Files
+
+- `visionopd` / `BLINK`:
+  `outputs_vllm_curated/visionopd_step65_blink_rerun_20260701_qwen3vl2b_temp0_4096_generic_eval/normal_scoring/visionopd_step65_blink_rerun_20260701_BLINK_normal_acc.csv`
+- `baseline` / `MMBench_DEV_EN`:
+  `outputs_vllm_curated/baseline_step65_mmbench_rerun_20260701_qwen3vl2b_temp0_4096_generic_eval/normal_scoring/baseline_step65_mmbench_rerun_20260701_MMBench_DEV_EN_normal_acc.csv`
+- `Qwen3-VL-2B-Instruct` / `HRBench4K`:
+  `outputs_vllm_curated/qwen3vl2b_instruct_hrbench4k_rerun_20260701_qwen3vl2b_temp0_4096_generic_eval/normal_scoring/qwen3vl2b_instruct_hrbench4k_rerun_20260701_HRBench4K_normal_acc.csv`
