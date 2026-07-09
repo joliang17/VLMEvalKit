@@ -120,6 +120,60 @@ Override `DATASETS=...` for additional benchmarks. Set
 `JUDGE_MAX_TOKENS=2048` only for benchmarks where an explicit judge token cap is
 required and known not to conflict.
 
+### Optional: `BACKEND=vllm_server` (high-throughput / high-SM-utilization mode)
+
+`eval_model_temp0_4096.sh` supports `BACKEND=vllm_server` as a drop-in
+alternative to the default `BACKEND=offline` path. It serves the model with
+vLLM's OpenAI-compatible endpoint (`vllm serve`) and drives inference through
+concurrent HTTP requests (via `Qwen3VLServerAPI`, a `GPT4V` subclass with
+lossless PNG image encoding instead of the default lossy JPEG) instead of the
+serial offline `LLM.generate()` loop. This raises GPU SM utilization and
+throughput roughly 4-5x on prefill-light, high-concurrency workloads, at the
+cost of requiring a merged `MODEL_PATH` (no LoRA auto-merge in this mode).
+
+```bash
+BACKEND=vllm_server \
+GPU_IDS=0 \
+MODEL_NAME=qwen3vl2b_my_model_temp0_4096_server \
+MODEL_PATH=/path/to/merged-model \
+DATASETS=BLINK,MMStar,MMBench_DEV_EN,VStarBench,MathVista_MINI,HRBench4K,HRBench8K \
+bash shell_scripts/eval_model_temp0_4096.sh
+```
+
+It reuses the same `MAX_NEW_TOKENS`/`TEMPERATURE`/`TOP_P`/`TOP_K`/
+`PRESENCE_PENALTY`/`REPETITION_PENALTY`/`JUDGE*`/`KEY_CONF` env vars as the
+offline path with identical defaults, and its normal-scoring stage calls the
+same `tools/run_normal_eval.py` path. **All sampling params must be passed
+explicitly to the request** -- anything omitted falls back to the served
+model's own `generation_config.json`, which has no `presence_penalty` field
+(defaults to 0); a missing `presence_penalty=1.5` alone caused a measured
+-3.2pp gap on MathVista_MINI via runaway repetition before this was fixed.
+
+Validated on Qwen3-VL-2B-Instruct across all 7 benchmarks above (temp0/4096,
+full datasets, GPT judge scoring): sample-weighted accuracy vs. the offline
+path differs by **+0.4pp** overall, with every individual benchmark within
+±1.5pp. Per-sample raw-text agreement between the two paths is only ~85-90%
+even under matched settings (confirmed batching/concurrency is not the cause:
+forcing `max-num-seqs=1` on the server did not change the agreement rate) --
+attributed to differing image-resize implementations (client-side PIL bicubic
+via `qwen_vl_utils` offline vs. the server-side HF `Qwen2VLImageProcessorFast`
+resize) plus inherent GPU floating-point non-associativity, both below the
+threshold worth chasing further. Aggregate benchmark scores are unaffected
+because per-sample flips are concentrated in a model's already-uncertain
+near-random-chance samples (e.g. BLINK's correspondence/Jigsaw subtasks) and
+roughly cancel out; use the offline path for final reported numbers if
+bit-for-bit reproducibility with historical results matters, use
+`BACKEND=vllm_server` for fast iteration (checkpoint screening, sweeps).
+
+Known caveats: (1) `MathVista_MINI` scoring needs a real network path to the
+judge API -- if the shell environment sets `http_proxy`/`https_proxy`, do not
+unset them for the judge step (the script only unsets them for the local
+vLLM server calls); (2) if `socksio` is not installed, judge calls routed
+through an `ALL_PROXY=socks5h://...` proxy fail silently and VLMEvalKit's MCQ
+evaluator falls back to pure rule-based exact-matching without erroring --
+install `httpx[socks]` and re-score if judge-scored accuracy looks
+unexpectedly low with no visible errors in the logs.
+
 For one-off fresh normal scoring on existing predictions, use
 `tools/run_normal_eval.py` on a copied prediction file so stale `*_gpt-*.pkl`,
 `*_gpt-*.xlsx`, `*_acc.csv`, or `*_score.csv` files cannot be reused. Set

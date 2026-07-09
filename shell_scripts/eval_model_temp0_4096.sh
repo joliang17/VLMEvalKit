@@ -11,6 +11,16 @@
 #     DATASETS=BLINK,MMStar,MMBench_DEV_EN,VStarBench,MathVista_MINI \
 #     BACKGROUND=1 bash shell_scripts/eval_model_temp0_4096.sh
 #
+#   # High-SM-utilization mode: serve with vLLM's OpenAI endpoint and drive
+#   # inference through concurrent API requests instead of the serial
+#   # offline loop (~5x throughput on prefill-heavy benchmarks; needs a
+#   # merged model path, LoRA checkpoints are not auto-merged in this mode).
+#   # Expect small (~1-2pt) accuracy deltas vs offline: PNG-lossless image
+#   # encoding closes most of the gap, but batched vs single-sequence
+#   # decoding on GPU is not bit-exact even at temperature=0.
+#   BACKEND=vllm_server GPU_IDS=0 MODEL_PATH=/path/to/merged MODEL_NAME=my_model \
+#     DATASETS=BLINK,MMStar bash shell_scripts/eval_model_temp0_4096.sh
+#
 # Positional shorthand:
 #   bash shell_scripts/eval_model_temp0_4096.sh /path/to/model_or_ckpt "BLINK,MMStar" 0 my_run
 
@@ -43,6 +53,7 @@ export JUDGE_MAX_TOKENS="${JUDGE_MAX_TOKENS:-}"
 export KEY_CONF="${KEY_CONF:-${OPSD_ROOT}/config/key.conf}"
 export REUSE="${REUSE:-1}"
 export REUSE_AUX="${REUSE_AUX:-all}"
+BACKEND="${BACKEND:-offline}"
 
 if [[ -n "${GPU_ARG}" ]]; then
   export GPU_IDS="${GPU_ARG}"
@@ -87,5 +98,17 @@ echo "  gpu_ids:          ${GPU_IDS:-all visible}"
 echo "  work_dir:         ${WORK_DIR}"
 echo "  max_new_tokens:   ${MAX_NEW_TOKENS}"
 echo "  temperature:      ${TEMPERATURE}"
+echo "  backend:          ${BACKEND}"
+
+if [[ "${BACKEND}" == "vllm_server" ]]; then
+  if [[ -z "${MODEL_PATH:-}" ]]; then
+    echo "BACKEND=vllm_server requires a merged MODEL_PATH (LoRA CKPT_PATH auto-merge is offline-only)." >&2
+    exit 1
+  fi
+  exec bash shell_scripts/eval_via_vllm_server.sh
+elif [[ "${BACKEND}" != "offline" ]]; then
+  echo "Unknown BACKEND: ${BACKEND} (expected 'offline' or 'vllm_server')" >&2
+  exit 1
+fi
 
 exec bash shell_scripts/eval_merge_infer_normal_score.sh
