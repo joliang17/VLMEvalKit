@@ -65,6 +65,15 @@ fi
 # ---- normal scoring (judge) ----
 SCORE="${SCORE:-1}"                            # set 0 to stop after inference
 OPSD_ROOT="${OPSD_ROOT:-$(cd "${REPO_ROOT}/.." && pwd)}"
+# ~/LMUData (VLMEvalKit's default dataset cache) lives on the pod's local
+# overlay filesystem, not the shared NAS -- it empties on every pod
+# reschedule/restart, forcing a re-download (and re-hitting the proxy TLS
+# cert issue, see docs/queued_experiments_20260713.md). Point it at the
+# shared, persistent project cache instead. This script can be invoked
+# directly (not just via eval_model_temp0_4096.sh), so it needs its own copy
+# of this export rather than relying on the caller having set it.
+export LMUData="${LMUData:-${OPSD_ROOT}/../cache/LMUData}"
+mkdir -p "${LMUData}"
 JUDGE="${JUDGE:-gpt-5.4-mini-2026-03-17}"
 JUDGE_PROVIDER="${JUDGE_PROVIDER:-tiktok_azure}"
 JUDGE_API_NPROC="${JUDGE_API_NPROC:-8}"
@@ -174,13 +183,18 @@ PY
 export OPENAI_API_KEY="EMPTY"
 read -r -a DATASET_ARGS <<< "${DATASETS//,/ }"
 echo "[infer] datasets=${DATASETS}  api_nproc=${API_NPROC}"
-/usr/bin/python -u run.py \
+# ⚠️ run.py 客户端图像预处理对 transformers 版本极敏感:qwen35(tf 5.5)会把 HallusionBench
+# 等 benchmark 压低 ~20pp,与历史数不可比。EVAL 必须走原始栈 /usr/bin/python + .syspkg_shim
+# (tf 4.57),仅 vllm serve 用 qwen35。验证 2026-07-23(FC4 step10: 原始栈53.61 vs qwen35 32.88)。
+PYEXE="${VLMEVAL_PYEXE:-/usr/bin/python}"
+PYTHONPATH="/mnt/bn/tns-algo-video-vlm-ruby/yijunliang/project/opsd/Vision-OPD/.syspkg_shim:/mnt/bn/tns-algo-video-vlm-ruby/yijunliang/project/opsd/VLMEvalKit:${PYTHONPATH:-}" "$PYEXE" -u run.py \
   --config "${CONFIG_FILE}" \
   --data "${DATASET_ARGS[@]}" \
   --work-dir "${WORK_DIR}" \
   --mode infer \
   --api-nproc "${API_NPROC}" \
   --retry "${RETRY}" \
+  ${EXTRA_RUN_ARGS:-} \
   --reuse --reuse-aux all
 
 echo "[infer] predictions under ${WORK_DIR}"
@@ -202,6 +216,16 @@ fi
 [[ -n "${_SAVED_ALL_PROXY}" ]] && export all_proxy="${_SAVED_ALL_PROXY}" ALL_PROXY="${_SAVED_ALL_PROXY}"
 unset no_proxy NO_PROXY
 
+# Step 4 exported OPENAI_API_KEY=EMPTY for the local vLLM inference client,
+# and that placeholder is still in the environment here. Some datasets'
+# evaluate_heuristic (e.g. MathVista_MINI) hardcode a real OpenAIWrapper
+# judge regardless of JUDGE/JUDGE_PROVIDER, and fail `model.working()` with
+# the placeholder key. Restore the real key from KEY_CONF before scoring.
+if [[ -f "${KEY_CONF}" ]]; then
+  _REAL_OPENAI_API_KEY="$(grep -m1 '^OPENAI_API_KEY=' "${KEY_CONF}" | cut -d= -f2-)"
+  [[ -n "${_REAL_OPENAI_API_KEY}" ]] && export OPENAI_API_KEY="${_REAL_OPENAI_API_KEY}"
+fi
+
 mkdir -p "${WORK_DIR}/normal_scoring"
 latest_prediction() {
   local ds="$1"
@@ -222,7 +246,8 @@ for ds in "${DATASET_ARGS[@]}"; do
   cp -f "${src}" "${pred}"
   echo "[score] ${ds}: ${pred}"
   NORMAL_CMD=(
-    /usr/bin/python -u tools/run_normal_eval.py
+    env PYTHONPATH="/mnt/bn/tns-algo-video-vlm-ruby/yijunliang/project/opsd/Vision-OPD/.syspkg_shim:/mnt/bn/tns-algo-video-vlm-ruby/yijunliang/project/opsd/VLMEvalKit:${PYTHONPATH:-}"
+    "${VLMEVAL_PYEXE:-/usr/bin/python}" -u tools/run_normal_eval.py
     --dataset "${ds}"
     --prediction-file "${pred}"
     --judge "${JUDGE}"
