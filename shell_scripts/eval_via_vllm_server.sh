@@ -135,7 +135,7 @@ python - "${CONFIG_FILE}" "${MODEL_NAME}" "${SERVED_NAME}" "${API_BASE}" \
   "${MAX_NEW_TOKENS}" "${TEMPERATURE}" "${RETRY}" "${REQUEST_TIMEOUT}" \
   "${TOP_P}" "${TOP_K}" "${PRESENCE_PENALTY}" "${REPETITION_PENALTY}" \
   "${MIN_PIXELS:-}" "${MAX_PIXELS:-}" <<'PY'
-import json, sys
+import json, os, sys
 (cfg, name, served, api_base, max_new, temp, retry, timeout,
  top_p, top_k, presence, repetition, min_px, max_px) = sys.argv[1:15]
 model_cfg = {
@@ -172,8 +172,16 @@ if max_px:
     mm_kwargs["max_pixels"] = int(max_px)
 if mm_kwargs:
     model_cfg["mm_processor_kwargs"] = mm_kwargs
+payload = {"model": {name: model_cfg}}
+# Video datasets need constructor kwargs (nframe/fps) that run.py only accepts via the
+# config's "data" section (build_dataset_from_config), not the CLI. DATA_CFG_JSON, when
+# set, is a JSON dict of {dataset_name: {class, dataset, nframe|fps, ...}}. Empty => the
+# config is byte-identical to before (image benchmarks unaffected).
+data_cfg = os.environ.get("DATA_CFG_JSON", "")
+if data_cfg:
+    payload["data"] = json.loads(data_cfg)
 with open(cfg, "w") as f:
-    json.dump({"model": {name: model_cfg}}, f, indent=2)
+    json.dump(payload, f, indent=2)
 print(f"[config] wrote {cfg}")
 PY
 
