@@ -13,7 +13,7 @@
 #   MAX_NEW_TOKENS=4096        # or 8192
 #   DATASETS=BLINK,MMStar,MMBench_DEV_EN,VStarBench,MathVista_MINI
 #   BACKGROUND=1
-#   bash shell_scripts/eval_merge_infer_normal_score.sh
+#   bash "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"/eval_merge_infer_normal_score.sh
 
 set -euo pipefail
 
@@ -29,7 +29,7 @@ unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY all_proxy
 export no_proxy="${no_proxy:-localhost,127.0.0.1,::1}"
 export NO_PROXY="${NO_PROXY:-localhost,127.0.0.1,::1}"
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+REPO_ROOT="${REPO_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 cd "${REPO_ROOT}"
 
 OPSD_ROOT="${OPSD_ROOT:-$(cd "${REPO_ROOT}/.." && pwd)}"

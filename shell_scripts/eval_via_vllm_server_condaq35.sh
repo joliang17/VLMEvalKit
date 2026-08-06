@@ -11,11 +11,11 @@
 #   MODEL_PATH=/mnt/.../grpo_vanilla_qwen3vl4b_3ep/global_step_300 \
 #   MODEL_NAME=grpo_vanilla_qwen3vl4b_3ep_step300 \
 #   DATASETS=BLINK,MMStar,MMBench_DEV_EN,VStarBench,MathVista_MINI,HRBench4K,HRBench8K \
-#   GPU_IDS=0 bash shell_scripts/eval_via_vllm_server.sh
+#   GPU_IDS=0 bash "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"/eval_via_vllm_server.sh
 set -euo pipefail
 export PYTHONNOUSERSITE=1
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+REPO_ROOT="${REPO_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 cd "${REPO_ROOT}"
 
 # ---- required ----

@@ -4,12 +4,12 @@
 # Examples:
 #   # Merged model or base model path:
 #   GPU_IDS=0 MODEL_PATH=/path/to/merged MODEL_NAME=my_model \
-#     DATASETS=BLINK,MMStar bash shell_scripts/eval_model_temp0_4096.sh
+#     DATASETS=BLINK,MMStar bash "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"/eval_model_temp0_4096.sh
 #
 #   # LoRA checkpoint; automatically merges to checkpoint-N-merged if needed:
 #   GPU_IDS=1 CKPT_PATH=/path/to/checkpoint-100 MODEL_NAME=my_ckpt100 \
 #     DATASETS=BLINK,MMStar,MMBench_DEV_EN,VStarBench,MathVista_MINI \
-#     BACKGROUND=1 bash shell_scripts/eval_model_temp0_4096.sh
+#     BACKGROUND=1 bash "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"/eval_model_temp0_4096.sh
 #
 #   # High-SM-utilization mode: serve with vLLM's OpenAI endpoint and drive
 #   # inference through concurrent API requests instead of the serial
@@ -19,14 +19,14 @@
 #   # encoding closes most of the gap, but batched vs single-sequence
 #   # decoding on GPU is not bit-exact even at temperature=0.
 #   BACKEND=vllm_server GPU_IDS=0 MODEL_PATH=/path/to/merged MODEL_NAME=my_model \
-#     DATASETS=BLINK,MMStar bash shell_scripts/eval_model_temp0_4096.sh
+#     DATASETS=BLINK,MMStar bash "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"/eval_model_temp0_4096.sh
 #
 # Positional shorthand:
-#   bash shell_scripts/eval_model_temp0_4096.sh /path/to/model_or_ckpt "BLINK,MMStar" 0 my_run
+#   bash "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"/eval_model_temp0_4096.sh /path/to/model_or_ckpt "BLINK,MMStar" 0 my_run
 
 set -euo pipefail
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+REPO_ROOT="${REPO_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 cd "${REPO_ROOT}"
 
 INPUT_PATH="${1:-}"
@@ -112,10 +112,10 @@ if [[ "${BACKEND}" == "vllm_server" ]]; then
     echo "BACKEND=vllm_server requires a merged MODEL_PATH (LoRA CKPT_PATH auto-merge is offline-only)." >&2
     exit 1
   fi
-  exec bash shell_scripts/eval_via_vllm_server_nothink.sh
+  exec bash "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"/eval_via_vllm_server_nothink.sh
 elif [[ "${BACKEND}" != "offline" ]]; then
   echo "Unknown BACKEND: ${BACKEND} (expected 'offline' or 'vllm_server')" >&2
   exit 1
 fi
 
-exec bash shell_scripts/eval_merge_infer_normal_score.sh
+exec bash "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"/eval_merge_infer_normal_score.sh

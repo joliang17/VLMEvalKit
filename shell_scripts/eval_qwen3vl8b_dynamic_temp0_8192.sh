@@ -13,11 +13,11 @@
 #   MODEL_PATH=/path/to/adapter-merged \
 #   MODE=all \
 #   BACKGROUND=1 \
-#   bash shell_scripts/eval_qwen3vl8b_dynamic_temp0_8192.sh
+#   bash "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"/eval_qwen3vl8b_dynamic_temp0_8192.sh
 
 set -euo pipefail
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+REPO_ROOT="${REPO_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 cd "${REPO_ROOT}"
 
 OPSD_ROOT="${OPSD_ROOT:-$(cd "${REPO_ROOT}/.." && pwd)}"
