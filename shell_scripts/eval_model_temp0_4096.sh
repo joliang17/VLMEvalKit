@@ -37,6 +37,23 @@ MODEL_NAME_ARG="${4:-}"
 OPSD_ROOT="${OPSD_ROOT:-$(cd "${REPO_ROOT}/.." && pwd)}"
 UNSUP_ROOT="${UNSUP_ROOT:-${OPSD_ROOT}/unsup-opsd}"
 CACHE_ROOT="${CACHE_ROOT:-${OPSD_ROOT}/../cache}"
+# VLMEvalKit's default dataset cache (~/LMUData) lives on the container's local
+# overlay filesystem, not the shared NAS -- it silently empties on pod
+# reschedule/restart, forcing a re-download (and re-hitting the proxy TLS cert
+# issue, see docs/queued_experiments_20260713.md) every time. Point it at the
+# shared, persistent project cache instead.
+export LMUData="${LMUData:-${CACHE_ROOT}/LMUData}"
+mkdir -p "${LMUData}"
+# 同理 HF_HOME：MME-RealWorld 这类数据集的 tsv 是生成在 HF 缓存的 snapshot 目录里的
+# (vlmeval/dataset/image_mcq.py: get_cache_path(repo_id) -> generate_tsv(dataset_path))。
+# 不指向 NAS 缓存的话，容器里 get_cache_path 返回 None -> snapshot_download -> 无外网 ->
+# "combination failed ... skipping"（2026-08-06 8 个 MME job 全灭即此因）。
+export HF_HOME="${HF_HOME:-${CACHE_ROOT}}"
+# 且必须 offline：MME-RealWorld 的 tsv 是 generate_tsv() 在本机现拼的，与作者用不同 pandas
+# 生成的版本 md5 天然对不上，check_integrity 必失败 → 走 snapshot_download → 容器无网即挂。
+# HF_HUB_OFFLINE=1 让 snapshot_download 直接返回本地 snapshot 路径，不联网（实测：代理指向
+# 黑洞时 MME-RealWorld-CN 仍能加载 5917 行）。
+export HF_HUB_OFFLINE="${HF_HUB_OFFLINE:-1}"
 
 export EVAL_SETTING_VERSION="${EVAL_SETTING_VERSION:-qwen3vl2b_temp0_4096_generic}"
 export DATASETS="${DATASETS_ARG:-${DATASETS:-BLINK,MMStar,MMBench_DEV_EN,VStarBench,MathVista_MINI}}"

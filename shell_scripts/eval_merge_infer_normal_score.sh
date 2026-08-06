@@ -17,6 +17,18 @@
 
 set -euo pipefail
 
+# The machine has http_proxy/https_proxy/ALL_PROXY set globally but unreachable.
+# ALL_PROXY (socks5h://127.0.0.1:1080) is not covered by unsetting just the
+# http(s)_proxy pair: litellm/httpx still route through it, the Azure judge
+# connection then fails, and MCQ datasets (BLINK/MMStar/MMBench/...) silently
+# fall back to VLMEvalKit's own exact-match grading instead of GPT-based
+# matching -- same class of bug as the zoombench judge issues, but in
+# VLMEvalKit's code, not judge_qwenlm.py. Always unset all of these before
+# building a judge client.
+unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY all_proxy
+export no_proxy="${no_proxy:-localhost,127.0.0.1,::1}"
+export NO_PROXY="${NO_PROXY:-localhost,127.0.0.1,::1}"
+
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${REPO_ROOT}"
 
@@ -114,7 +126,7 @@ resolve_model_path() {
       --base_model "${BASE_MODEL_PATH}" \
       --output_path "${merged}" \
       --dtype "${MERGE_DTYPE}" \
-      --device_map "${MERGE_DEVICE_MAP}"
+      --device_map "${MERGE_DEVICE_MAP}" >&2
   else
     echo "Using existing merged model: ${merged}" >&2
   fi

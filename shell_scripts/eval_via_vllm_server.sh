@@ -74,6 +74,14 @@ OPSD_ROOT="${OPSD_ROOT:-$(cd "${REPO_ROOT}/.." && pwd)}"
 # of this export rather than relying on the caller having set it.
 export LMUData="${LMUData:-${OPSD_ROOT}/../cache/LMUData}"
 mkdir -p "${LMUData}"
+# 同理 HF_HOME：MME-RealWorld 的 tsv 生成在 HF 缓存 snapshot 内，不是 LMUData。
+# 容器无外网，HF_HOME 不指 NAS 就会 snapshot_download 失败并静默 skip 整个数据集。
+export HF_HOME="${HF_HOME:-${OPSD_ROOT}/../cache}"
+# 且必须 offline：MME-RealWorld 的 tsv 是 generate_tsv() 在本机现拼的，与作者用不同 pandas
+# 生成的版本 md5 天然对不上，check_integrity 必失败 → 走 snapshot_download → 容器无网即挂。
+# HF_HUB_OFFLINE=1 让 snapshot_download 直接返回本地 snapshot 路径，不联网（实测：代理指向
+# 黑洞时 MME-RealWorld-CN 仍能加载 5917 行）。
+export HF_HUB_OFFLINE="${HF_HUB_OFFLINE:-1}"
 JUDGE="${JUDGE:-gpt-5.4-mini-2026-03-17}"
 JUDGE_PROVIDER="${JUDGE_PROVIDER:-tiktok_azure}"
 JUDGE_API_NPROC="${JUDGE_API_NPROC:-8}"
