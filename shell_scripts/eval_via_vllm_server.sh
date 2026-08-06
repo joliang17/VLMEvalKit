@@ -116,7 +116,98 @@ vllm serve "${MODEL_PATH}" \
   --trust-remote-code \
   > "${SERVE_LOG}" 2>&1 &
 SERVE_PID=$!
-cleanup() { echo "[serve] stopping vLLM (pid=${SERVE_PID})"; kill "${SERVE_PID}" 2>/dev/null || true; }
+SERVE_STARTTIME="$(awk '{ print $22; exit }' "/proc/${SERVE_PID}/stat" 2>/dev/null || true)"
+cleanup() {
+  local descendants="" frontier="" next_frontier="" engine_records=""
+  local pid ppid comm cmdline start record expected_start i
+  local port_hex inodes inode fd_target listener_pids=""
+
+  same_process() {
+    local check_pid="$1" check_start="$2" observed_start=""
+    observed_start="$(awk '{ print $22; exit }' "/proc/${check_pid}/stat" 2>/dev/null || true)"
+    [[ -n "${check_start}" && "${observed_start}" == "${check_start}" ]]
+  }
+
+  echo "[serve] stopping vLLM (pid=${SERVE_PID})" || true
+
+  # Snapshot this server's descendant tree before the parent can exit and
+  # reparent EngineCore to pid 1.  Every name match below is limited to this
+  # snapshot; never use a box-wide vLLM/python process match here.
+  if same_process "${SERVE_PID}" "${SERVE_STARTTIME}"; then frontier="${SERVE_PID}"; fi
+  for ((i = 0; i < 32 && ${#frontier} > 0; i++)); do
+    next_frontier=""
+    for pid_dir in /proc/[0-9]*; do
+      pid="${pid_dir##*/}"
+      ppid="$(awk '/^PPid:/ { print $2; exit }' "${pid_dir}/status" 2>/dev/null || true)"
+      case " ${frontier} " in
+        *" ${ppid} "*)
+          case " ${descendants} " in
+            *" ${pid} "*) ;;
+            *) descendants="${descendants} ${pid}"; next_frontier="${next_frontier} ${pid}" ;;
+          esac
+          ;;
+      esac
+    done
+    frontier="${next_frontier}"
+  done
+
+  for pid in ${descendants}; do
+    comm="$(cat "/proc/${pid}/comm" 2>/dev/null || true)"
+    cmdline="$(tr '\0' ' ' < "/proc/${pid}/cmdline" 2>/dev/null || true)"
+    case "${comm} ${cmdline}" in
+      *keep_gpu*) ;;
+      *VLLM::EngineCor*)
+        start="$(awk '{ print $22; exit }' "/proc/${pid}/stat" 2>/dev/null || true)"
+        [[ -n "${start}" ]] && engine_records="${engine_records} ${pid}:${start}"
+        ;;
+    esac
+  done
+
+  if same_process "${SERVE_PID}" "${SERVE_STARTTIME}"; then kill -TERM "${SERVE_PID}" 2>/dev/null || true; fi
+  for record in ${engine_records}; do
+    pid="${record%%:*}"; expected_start="${record#*:}"
+    if same_process "${pid}" "${expected_start}"; then kill -TERM "${pid}" 2>/dev/null || true; fi
+  done
+
+  for ((i = 0; i < 30; i++)); do
+    if ! same_process "${SERVE_PID}" "${SERVE_STARTTIME}"; then break; fi
+    sleep 0.1 2>/dev/null || true
+  done
+  if same_process "${SERVE_PID}" "${SERVE_STARTTIME}"; then
+    kill -KILL "${SERVE_PID}" 2>/dev/null || true
+  fi
+  for record in ${engine_records}; do
+    pid="${record%%:*}"; expected_start="${record#*:}"
+    if same_process "${pid}" "${expected_start}"; then kill -KILL "${pid}" 2>/dev/null || true; fi
+  done
+
+  # Give socket teardown a bounded moment, then map any remaining LISTEN
+  # inode back to its owning pid for a loud, actionable warning.
+  for ((i = 0; i < 30; i++)); do
+    port_hex=""
+    printf -v port_hex '%04X' "${PORT}" 2>/dev/null || true
+    inodes="$(awk -v p=":${port_hex}" '$4 == "0A" && index($2, p) == length($2) - length(p) + 1 { print $10 }' /proc/net/tcp /proc/net/tcp6 2>/dev/null || true)"
+    [[ -z "${inodes}" ]] && break
+    sleep 0.1 2>/dev/null || true
+  done
+  if [[ -n "${inodes}" ]]; then
+    for pid_dir in /proc/[0-9]*; do
+      pid="${pid_dir##*/}"
+      for fd in "${pid_dir}"/fd/*; do
+        fd_target="$(readlink "${fd}" 2>/dev/null || true)"
+        case "${fd_target}" in
+          socket:\[*\])
+            inode="${fd_target#socket:[}"; inode="${inode%]}"
+            case " ${inodes} " in *" ${inode} "*) listener_pids="${listener_pids} ${pid}" ;; esac
+            ;;
+        esac
+      done
+    done
+    [[ -n "${listener_pids}" ]] || listener_pids=" unknown"
+    echo "[serve] WARNING: port ${PORT} is STILL LISTENING after cleanup (offending pid(s):${listener_pids})" >&2 || true
+  fi
+  return 0
+}
 trap cleanup EXIT
 
 # ---------------------------------------------------------------------------
