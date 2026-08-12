@@ -111,6 +111,7 @@ vllm serve "${MODEL_PATH}" \
   --max-num-seqs "${MAX_NUM_SEQS}" \
   --gpu-memory-utilization "${GPU_UTIL}" \
   --limit-mm-per-prompt "{\"image\": ${LIMIT_IMG}}" \
+  ${SERVE_CHAT_TEMPLATE:+--chat-template "${SERVE_CHAT_TEMPLATE}"} \
   --trust-remote-code \
   > "${SERVE_LOG}" 2>&1 &
 SERVE_PID=$!
