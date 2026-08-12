@@ -270,6 +270,16 @@ if max_px:
     mm_kwargs["max_pixels"] = int(max_px)
 if mm_kwargs:
     model_cfg["mm_processor_kwargs"] = mm_kwargs
+# Thinking switch, same semantics as ENABLE_THINKING in the native eval path
+# (scripts/native_infer_only.sh) so one knob name means one thing everywhere. Sent as a top-level
+# `chat_template_kwargs` in the chat-completion request; vLLM forwards it to apply_chat_template.
+# Matters only for models whose template branches on it: Qwen3.5 OPENS a <think> block unless this
+# is false, so a base Qwen3.5 baseline evaluated without it answers in thousands of characters of
+# chain-of-thought and is not comparable to a checkpoint trained to answer directly.
+# Qwen3-VL ignores it (its template emits a bare assistant turn either way).
+if os.environ.get("ENABLE_THINKING", "").lower() in ("true", "false"):
+    model_cfg["chat_template_kwargs"] = {
+        "enable_thinking": os.environ["ENABLE_THINKING"].lower() == "true"}
 payload = {"model": {name: model_cfg}}
 # Video datasets need constructor kwargs (nframe/fps) that run.py only accepts via the
 # config's "data" section (build_dataset_from_config), not the CLI. DATA_CFG_JSON, when
