@@ -28,6 +28,7 @@ PORT="${PORT:-8222}"                          # override if this port is taken o
 MAX_NUM_SEQS="${MAX_NUM_SEQS:-256}"           # in-flight sequences vLLM will batch
 GPU_UTIL="${GPU_UTIL:-0.9}"
 LIMIT_IMG="${LIMIT_IMG:-10}"                  # max images per prompt
+LIMIT_VIDEO="${LIMIT_VIDEO:-0}"               # 0 keeps the legacy image-only serving contract
 TP_SIZE="${TP_SIZE:-1}"                       # 4B -> 1; bump only if OOM
 API_NPROC="${API_NPROC:-256}"                 # client-side concurrency (should be >= MAX_NUM_SEQS)
 
@@ -103,6 +104,16 @@ echo "[serve] log: ${SERVE_LOG}"
 # fps2 prompts). New file rather than an edit: the original is being streamed by running
 # mlx jobs and editing it in place kills them (bash streams scripts).
 DP_SIZE="${DP_SIZE:-1}"
+MM_LIMITS="{\"image\": ${LIMIT_IMG}}"
+if (( LIMIT_VIDEO > 0 )); then
+  MM_LIMITS="{\"image\": ${LIMIT_IMG}, \"video\": ${LIMIT_VIDEO}}"
+fi
+SERVE_EXTRA_ARGS=()
+[[ -n "${MAX_MODEL_LEN:-}" ]] && SERVE_EXTRA_ARGS+=(--max-model-len "${MAX_MODEL_LEN}")
+[[ -n "${ALLOWED_LOCAL_MEDIA_PATH:-}" ]] && SERVE_EXTRA_ARGS+=(--allowed-local-media-path "${ALLOWED_LOCAL_MEDIA_PATH}")
+[[ -n "${MEDIA_IO_KWARGS:-}" ]] && SERVE_EXTRA_ARGS+=(--media-io-kwargs "${MEDIA_IO_KWARGS}")
+[[ -n "${MM_PROCESSOR_KWARGS:-}" ]] && SERVE_EXTRA_ARGS+=(--mm-processor-kwargs "${MM_PROCESSOR_KWARGS}")
+[[ "${SKIP_MM_PROFILING:-0}" == 1 ]] && SERVE_EXTRA_ARGS+=(--skip-mm-profiling)
 vllm serve "${MODEL_PATH}" \
   --served-model-name "${SERVED_NAME}" \
   --port "${PORT}" \
@@ -110,7 +121,8 @@ vllm serve "${MODEL_PATH}" \
   --tensor-parallel-size "${TP_SIZE}" \
   --max-num-seqs "${MAX_NUM_SEQS}" \
   --gpu-memory-utilization "${GPU_UTIL}" \
-  --limit-mm-per-prompt "{\"image\": ${LIMIT_IMG}}" \
+  --limit-mm-per-prompt "${MM_LIMITS}" \
+  "${SERVE_EXTRA_ARGS[@]}" \
   ${SERVE_CHAT_TEMPLATE:+--chat-template "${SERVE_CHAT_TEMPLATE}"} \
   --trust-remote-code \
   > "${SERVE_LOG}" 2>&1 &
