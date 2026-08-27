@@ -29,7 +29,16 @@ MAX_NUM_SEQS="${MAX_NUM_SEQS:-256}"           # in-flight sequences vLLM will ba
 GPU_UTIL="${GPU_UTIL:-0.9}"
 LIMIT_IMG="${LIMIT_IMG:-10}"                  # max images per prompt
 TP_SIZE="${TP_SIZE:-1}"                       # 4B -> 1; bump only if OOM
-API_NPROC="${API_NPROC:-256}"                 # client-side concurrency (should be >= MAX_NUM_SEQS)
+# client-side concurrency (should be >= MAX_NUM_SEQS).
+# ⚠️ HRBench8K 是 8K 大图:nproc=256 时客户端侧的图像预处理会成批挂掉,表现为
+# "Failed to obtain answer via API" 而 **服务端 serve log 全是 200**(实测 734/800 请求
+# 到达服务端、零 4xx/5xx,失败的请求根本没发出去)。稳定 8~10% 失败率,污染过 K100/8B 两行。
+# 同一失败模式在 video 线是抽帧超时,处方相同:降并发。DATASETS 只含 HRBench8K 时自动降到 16。
+if [[ -z "${API_NPROC:-}" ]] && [[ "${DATASETS:-}" == "HRBench8K" ]]; then
+  API_NPROC=16
+  echo "[guard] DATASETS=HRBench8K -> API_NPROC defaults to 16 (256 causes ~9% client-side failures)"
+fi
+API_NPROC="${API_NPROC:-256}"
 
 # ---- sampling (match temp0/4096 setting) ----
 MAX_NEW_TOKENS="${MAX_NEW_TOKENS:-4096}"
@@ -307,6 +316,47 @@ PYTHONPATH="/mnt/bn/tns-algo-video-vlm-ruby/yijunliang/project/opsd/Vision-OPD/.
 echo "[infer] predictions under ${WORK_DIR}"
 
 # ---------------------------------------------------------------------------
+# 4b) 失败率硬闸 —— 本管线过去唯一的判据是 exit code,而带 "Failed to obtain answer
+#     via API" 的预测会被原样送去 judge 并算出一个**看起来正常**的分数。K100×Q3.5-4B
+#     (8.5%)、ours/union×Q3-VL-8B(9.4/8.8%)三行都是这样静默产出的,事后才靠人工抽查发现。
+#     从此:任何 dataset 只要有一条失败,就不给它判分,并在 WORK_DIR 留下 .INFER_FAILED 标记,
+#     脚本最后以非零退出。干净的 dataset 不受影响,照常判分(不浪费已经跑对的部分)。
+# ---------------------------------------------------------------------------
+CONTAMINATED=""
+for ds in "${DATASET_ARGS[@]}"; do
+  src="$(latest_prediction "${ds}")" || continue
+  nfail="$(PYTHONPATH="/mnt/bn/tns-algo-video-vlm-ruby/yijunliang/project/opsd/Vision-OPD/.syspkg_shim:${PYTHONPATH:-}" "${VLMEVAL_PYEXE:-/usr/bin/python}" - "$src" <<'PYCHK'
+import sys
+try:
+    import pandas as pd
+    d = pd.read_excel(sys.argv[1]) if sys.argv[1].endswith((".xlsx", ".xls")) else pd.read_pickle(sys.argv[1])
+    col = next((c for c in d.columns if str(c).lower() in ("prediction", "res")), None)
+    if col is None:
+        print("-1"); sys.exit(0)
+    s = d[col].astype(str)
+    print(f"{int(s.str.contains('Failed to obtain answer via API', na=False).sum())} {len(s)}")
+except Exception:
+    print("-1")
+PYCHK
+)"
+  set -- ${nfail}
+  if [[ "${1:--1}" == "-1" ]]; then
+    echo "[guard] ${ds}: 无法校验失败率(读取预测文件失败) — 按污染处理"
+    CONTAMINATED="${CONTAMINATED} ${ds}"
+  elif (( $1 > 0 )); then
+    pct=$(awk -v a="$1" -v b="$2" 'BEGIN{printf "%.1f", 100*a/b}')
+    echo "[guard] ❌ ${ds}: ${1}/${2} (${pct}%) 条 infer 失败 — 跳过判分,该结果不可用"
+    echo "${ds} ${1}/${2} ${pct}%" >> "${WORK_DIR}/.INFER_FAILED"
+    CONTAMINATED="${CONTAMINATED} ${ds}"
+  else
+    echo "[guard] ✅ ${ds}: 0/${2} 失败"
+  fi
+done
+if [[ -n "${CONTAMINATED}" ]]; then
+  echo "[guard] 受污染 dataset:${CONTAMINATED} — 处方:重跑时降 API_NPROC(HR8K 用 16)"
+fi
+
+# ---------------------------------------------------------------------------
 # 5) Normal scoring (same judge path as the offline pipeline)
 # ---------------------------------------------------------------------------
 if [[ "${SCORE}" != "1" ]]; then
@@ -347,6 +397,9 @@ latest_prediction() {
 }
 
 for ds in "${DATASET_ARGS[@]}"; do
+  if [[ " ${CONTAMINATED} " == *" ${ds} "* ]]; then
+    echo "[score] skip ${ds} — infer 有失败样本(见 ${WORK_DIR}/.INFER_FAILED)"; continue
+  fi
   src="$(latest_prediction "${ds}")" || { echo "[score] skip ${ds} (no prediction)"; continue; }
   pred="${WORK_DIR}/normal_scoring/${MODEL_NAME}_${ds}_normal.xlsx"
   log="${WORK_DIR}/normal_scoring/${MODEL_NAME}_${ds}_normal_${JUDGE}.log"
@@ -372,3 +425,7 @@ for ds in "${DATASET_ARGS[@]}"; do
 done
 
 echo "[done] normal scoring outputs under ${WORK_DIR}/normal_scoring"
+if [[ -n "${CONTAMINATED:-}" ]]; then
+  echo "[guard] 以非零退出:${CONTAMINATED} 的推理有失败样本,其分数未产出"
+  exit 3
+fi
