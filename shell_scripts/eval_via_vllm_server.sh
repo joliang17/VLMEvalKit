@@ -315,6 +315,18 @@ PYTHONPATH="/mnt/bn/tns-algo-video-vlm-ruby/yijunliang/project/opsd/Vision-OPD/.
 
 echo "[infer] predictions under ${WORK_DIR}"
 
+latest_prediction() {
+  local ds="$1"
+  local model_dir="${WORK_DIR}/${MODEL_NAME}"
+  local latest=""
+  latest="$(find "${model_dir}" -path "*/T*/*_${ds}.xlsx" -name "${MODEL_NAME}_${ds}.xlsx" 2>/dev/null | sort | tail -1 || true)"
+  if [[ -z "${latest}" && -f "${model_dir}/${MODEL_NAME}_${ds}.xlsx" ]]; then
+    latest="${model_dir}/${MODEL_NAME}_${ds}.xlsx"
+  fi
+  [[ -z "${latest}" ]] && { echo "Missing prediction for ${ds} under ${model_dir}" >&2; return 1; }
+  echo "${latest}"
+}
+
 # ---------------------------------------------------------------------------
 # 4b) 失败率硬闸 —— 本管线过去唯一的判据是 exit code,而带 "Failed to obtain answer
 #     via API" 的预测会被原样送去 judge 并算出一个**看起来正常**的分数。K100×Q3.5-4B
@@ -384,17 +396,6 @@ if [[ -f "${KEY_CONF}" ]]; then
 fi
 
 mkdir -p "${WORK_DIR}/normal_scoring"
-latest_prediction() {
-  local ds="$1"
-  local model_dir="${WORK_DIR}/${MODEL_NAME}"
-  local latest=""
-  latest="$(find "${model_dir}" -path "*/T*/*_${ds}.xlsx" -name "${MODEL_NAME}_${ds}.xlsx" 2>/dev/null | sort | tail -1 || true)"
-  if [[ -z "${latest}" && -f "${model_dir}/${MODEL_NAME}_${ds}.xlsx" ]]; then
-    latest="${model_dir}/${MODEL_NAME}_${ds}.xlsx"
-  fi
-  [[ -z "${latest}" ]] && { echo "Missing prediction for ${ds} under ${model_dir}" >&2; return 1; }
-  echo "${latest}"
-}
 
 for ds in "${DATASET_ARGS[@]}"; do
   if [[ " ${CONTAMINATED} " == *" ${ds} "* ]]; then
