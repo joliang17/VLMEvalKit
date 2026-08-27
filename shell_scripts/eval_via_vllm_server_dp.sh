@@ -43,6 +43,17 @@ REPETITION_PENALTY="${REPETITION_PENALTY:-1.0}"
 # hung retry is expensive (RETRY x TIMEOUT can stall the whole batch)
 RETRY="${RETRY:-2}"
 REQUEST_TIMEOUT="${REQUEST_TIMEOUT:-300}"
+# Video wrappers opt into a single recovery pass.  VLMEvalKit's existing resume
+# path retains completed rows and resubmits API-failure sentinels; we invoke it
+# at low concurrency with a timeout scaled to the worst-case generation budget.
+AUTO_RECOVER_FAILED="${AUTO_RECOVER_FAILED:-0}"
+RECOVERY_API_NPROC="${RECOVERY_API_NPROC:-8}"
+EXPECTED_MIN_DECODE_TPS="${EXPECTED_MIN_DECODE_TPS:-1}"
+[[ "$EXPECTED_MIN_DECODE_TPS" =~ ^[1-9][0-9]*$ ]] || {
+  echo "EXPECTED_MIN_DECODE_TPS must be a positive integer" >&2
+  exit 64
+}
+RECOVERY_REQUEST_TIMEOUT="${RECOVERY_REQUEST_TIMEOUT:-$((REQUEST_TIMEOUT + MAX_NEW_TOKENS / EXPECTED_MIN_DECODE_TPS))}"
 
 # this eval is local-only; a proxy in the environment will intercept
 # 127.0.0.1 traffic and turn every request into an empty/garbage response.
@@ -324,6 +335,65 @@ PYTHONPATH="/mnt/bn/tns-algo-video-vlm-ruby/yijunliang/project/opsd/Vision-OPD/.
   --retry "${RETRY}" \
   ${EXTRA_RUN_ARGS:-} \
   --reuse --reuse-aux all
+
+if [[ "$AUTO_RECOVER_FAILED" == 1 ]]; then
+  (( RECOVERY_API_NPROC > API_NPROC )) && RECOVERY_API_NPROC="$API_NPROC"
+  failed_count=$(python3 - "$WORK_DIR" "$MODEL_NAME" <<'PY'
+import pickle
+import sys
+import zipfile
+from pathlib import Path
+
+root, model = Path(sys.argv[1]), sys.argv[2]
+failed = 0
+run_dirs = list((root / model).glob("T*"))
+latest = max(run_dirs, key=lambda path: path.stat().st_mtime) if run_dirs else None
+for path in latest.glob(f"{model}_*_checkpoint.pkl") if latest else ():
+    with path.open("rb") as f:
+        rows = pickle.load(f)
+    count = sum("Failed to obtain answer" in str(value) for value in rows.values())
+    failed += count
+    if count:
+        print(f"[recover] {path}: found {count} failed rows", file=sys.stderr)
+for path in latest.glob(f"{model}_*.xlsx") if latest else ():
+    with zipfile.ZipFile(path) as book:
+        count = sum(
+            book.read(name).count(b"Failed to obtain answer")
+            for name in book.namelist() if name.endswith(".xml")
+        )
+    failed += count
+    if count:
+        print(f"[recover] {path}: found {count} failed rows", file=sys.stderr)
+print(failed)
+PY
+  )
+  if (( failed_count > 0 )); then
+    RECOVERY_CONFIG_FILE="${CONFIG_FILE%.json}_recovery.json"
+    python3 - "$CONFIG_FILE" "$RECOVERY_CONFIG_FILE" "$RECOVERY_REQUEST_TIMEOUT" <<'PY'
+import json
+import sys
+
+source, target, timeout = sys.argv[1:]
+with open(source) as f:
+    cfg = json.load(f)
+for model_cfg in cfg["model"].values():
+    model_cfg["timeout"] = int(timeout)
+    model_cfg["retry"] = 1
+with open(target, "w") as f:
+    json.dump(cfg, f, indent=2)
+PY
+    echo "[recover] rows=${failed_count} api_nproc=${RECOVERY_API_NPROC} timeout=${RECOVERY_REQUEST_TIMEOUT}s"
+    PYTHONPATH="/mnt/bn/tns-algo-video-vlm-ruby/yijunliang/project/opsd/Vision-OPD/.syspkg_shim:/mnt/bn/tns-algo-video-vlm-ruby/yijunliang/project/opsd/VLMEvalKit:${PYTHONPATH:-}" "$PYEXE" -u run.py \
+      --config "$RECOVERY_CONFIG_FILE" \
+      --data "${DATASET_ARGS[@]}" \
+      --work-dir "$WORK_DIR" \
+      --mode infer \
+      --api-nproc "$RECOVERY_API_NPROC" \
+      --retry 1 \
+      ${EXTRA_RUN_ARGS:-} \
+      --reuse --reuse-aux all
+  fi
+fi
 
 echo "[infer] predictions under ${WORK_DIR}"
 
