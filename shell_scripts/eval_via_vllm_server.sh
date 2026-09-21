@@ -39,6 +39,13 @@ if [[ -z "${API_NPROC:-}" ]] && [[ "${DATASETS:-}" == "HRBench8K" ]]; then
   echo "[guard] DATASETS=HRBench8K -> API_NPROC defaults to 16 (256 causes ~9% client-side failures)"
 fi
 API_NPROC="${API_NPROC:-256}"
+# API_TIMEOUT (seconds): optional override for the per-request client timeout (default 300 in
+# vlmeval/api/gpt.py stays untouched when unset - historical comparability). Needed for ckpts
+# whose greedy outputs run long (e.g. reverse-KL 4B, max ~16k chars => >300s per request).
+if [[ -n "${API_TIMEOUT:-}" ]]; then
+  export VLMEVAL_API_TIMEOUT="${API_TIMEOUT}"
+  echo "[guard] API_TIMEOUT=${API_TIMEOUT}s -> exporting VLMEVAL_API_TIMEOUT (client request timeout override)"
+fi
 
 # ---- sampling (match temp0/4096 setting) ----
 MAX_NEW_TOKENS="${MAX_NEW_TOKENS:-4096}"

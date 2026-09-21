@@ -165,7 +165,10 @@ class OpenAIWrapper(BaseAPI):
         self.max_file_size = max_file_size
         assert img_detail in ['high', 'low']
         self.img_detail = img_detail
-        self.timeout = timeout
+        # VLMEVAL_API_TIMEOUT (seconds) overrides the per-request timeout; unset => default
+        # unchanged, so historical numbers stay comparable. Added 2026-09-21 for checkpoints
+        # whose greedy outputs run long enough (>=16k chars) to exceed the 300s default.
+        self.timeout = int(os.environ.get('VLMEVAL_API_TIMEOUT', timeout))
         self.stream = stream
         self.is_max_completion_tokens = ('o1' in model) or ('o3' in model) or ('o4' in model) or ('gpt-5' in model)
         self.is_o_model = ('o1' in model) or ('o3' in model) or ('o4' in model)
