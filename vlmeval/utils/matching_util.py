@@ -9,6 +9,36 @@ from vlmeval.smp.log import get_logger
 logger = get_logger(__name__)
 
 
+def can_infer_final_answer(answer, choices):
+    """Extract explicit final MCQ answers from long CoT outputs.
+
+    The generic option matcher intentionally rejects long answers with many
+    option letters. For eval generations that end with a clear final line, this
+    catches patterns such as "the correct answer is **D. ...**" before falling
+    back to the stricter legacy matcher.
+    """
+    answer = str(answer)
+    valid = ''.join(re.escape(x) for x in choices)
+    if not valid:
+        return False
+
+    tail = answer[-4000:]
+    patterns = [
+        rf'(?:final\s+answer|correct\s+answer|answer|option|choice)\s*(?:is|:|=)?\s*'
+        rf'[\*_\s`]*\(?([{valid}])\)?(?:\s*[\).:\-]|\b)',
+        rf'(?:答案|正确答案|最终答案|选项)\s*(?:是|为|:|：)?\s*'
+        rf'[\*_\s`]*\(?([{valid}])\)?(?:\s*[\).:\-。．、]|\b)',
+    ]
+    matches = []
+    for pattern in patterns:
+        matches.extend(re.finditer(pattern, tail, flags=re.IGNORECASE))
+    if not matches:
+        return False
+
+    matches.sort(key=lambda x: x.start())
+    return matches[-1].group(1).upper()
+
+
 def can_infer_option(answer, choices):
     verbose = os.environ.get('VERBOSE', 0)
     # Choices is a dictionary
@@ -112,6 +142,9 @@ def can_infer_text(answer, choices):
 
 def can_infer(answer, choices):
     answer = str(answer)
+    copt = can_infer_final_answer(answer, choices)
+    if copt:
+        return copt
     copt = can_infer_option(answer, choices)
     return copt if copt else can_infer_text(answer, choices)
 

@@ -140,15 +140,14 @@ class TikTokAzureOpenAIJudge(BaseAPI):
         stream = kwargs.pop('stream', self.stream)
         messages = self._prepare_messages(inputs)
 
-        client = AzureOpenAI(
-            api_key=self.key,
-            api_version=self.api_version,
-            azure_endpoint=self.azure_endpoint,
-            default_headers={'X-TT-LOGID': kwargs.pop('logid', self.logid)},
-            timeout=self.timeout,
-        )
-
         try:
+            client = AzureOpenAI(
+                api_key=self.key,
+                api_version=self.api_version,
+                azure_endpoint=self.azure_endpoint,
+                default_headers={'X-TT-LOGID': kwargs.pop('logid', self.logid)},
+                timeout=self.timeout,
+            )
             payload = dict(
                 model=self.model,
                 messages=messages,

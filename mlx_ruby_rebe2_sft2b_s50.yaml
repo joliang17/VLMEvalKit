@@ -1,0 +1,43 @@
+# 1卡 eval 模板 —— group 665 + public.pool 队列（cluster 17 useast1b B200；668/guarantee 队列
+# 2026-07-20/21 卡死后改用；参考可用 job 37f27502b44f1a3f）。⚠️ 旧版曾误用 cluster 11/gpuv 19
+# (my/gcp 非B200) 已废弃——正确 public.pool 就是 cluster17+gpuv52+useast1b public.pool 队列。
+caption: reb_e2_sft2b_s50
+# job 类型标签(用户 2026-09-02):eval=Evaluation / training=RLTraining
+jobType: Evaluation
+notifySettings:
+  disableAll: true
+jobDefVersion:
+  entrypointMode: FULL_SCRIPT
+  gitRepo: {}
+  imageMeta:
+    imageSource: vid
+    imageVid: d6lj4vjc77u7t7t31hp0
+  lazyDownloadCode: true
+  name: '[Repo] github.com:VisionOPD/Vision-OPD'
+  resource:
+    arnoldConfig:
+      bytenasVolumes:
+        - accessMode: RW
+          name: tns-algo-video-vlm-ruby
+      clusterId: 17
+      elasticTraining: {}
+      groupIds:
+        - 665
+      keepMins: 15
+      preemptible: false
+      quotaPool: default
+      roles:
+        - cpu: 31
+          gpuv: 52
+          gpu: 1
+          memory: 486400
+          name: worker
+          num: 1
+          ports: 1
+          queueName: compute-543-useast1b-cloudnative-aioci-tns.algo.public.pool.minipod.useast1boci46-guarantee
+    backend: ARNOLD
+jobRunParams:
+  entrypointFullScript: |
+    cd /mnt/bn/tns-algo-video-vlm-ruby/yijunliang/project/opsd/VLMEvalKit
+    MODEL_PATH=/mnt/bn/tns-algo-video-vlm-ruby/yijunliang/project/opsd/Vision-OPD-exp/checkpoints/reb_e2_sft-teacher-Qwen3-VL-2B-virl39k-unfiltered1img-bs32-90step-nothink-savefreq10-20261106/global_step_50 MODEL_NAME=reb_e2_sft2b_s50 DATASETS=BLINK,MMStar,VStarBench,MathVista_MINI,HRBench4K,HRBench8K,HallusionBench bash shell_scripts/mlxq_quickscreen_generic_ruby.sh
+namespace: /user/yliang.26

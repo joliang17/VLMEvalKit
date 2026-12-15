@@ -1,0 +1,42 @@
+# V-a video pilot step30 图像快筛回归护栏（MMStar+VStar+HR4K，qwen35 vLLM 0.18 口径）
+# 模板抄 mlx_ruby_qs_vcsd64_malivacopy.yaml（665+public.pool 1卡 eval，validated）。
+caption: ruby_qs_vb_video_firstframe_step30
+# job 类型标签(用户 2026-09-02):eval=Evaluation / training=RLTraining
+jobType: Evaluation
+notifySettings:
+  disableAll: true
+jobDefVersion:
+  entrypointMode: FULL_SCRIPT
+  gitRepo: {}
+  imageMeta:
+    imageSource: vid
+    imageVid: d6lj4vjc77u7t7t31hp0
+  lazyDownloadCode: true
+  name: '[Repo] github.com:VisionOPD/Vision-OPD'
+  resource:
+    arnoldConfig:
+      bytenasVolumes:
+        - accessMode: RW
+          name: tns-algo-video-vlm-ruby
+      clusterId: 17
+      elasticTraining: {}
+      groupIds:
+        - 665
+      keepMins: 15
+      preemptible: false
+      quotaPool: default
+      roles:
+        - cpu: 31
+          gpuv: 52
+          gpu: 1
+          memory: 486400
+          name: worker
+          num: 1
+          ports: 1
+          queueName: compute-543-useast1b-cloudnative-aioci-tns.algo.public.pool.minipod.useast1boci46-guarantee
+    backend: ARNOLD
+jobRunParams:
+  entrypointFullScript: |
+    cd /mnt/bn/tns-algo-video-vlm-ruby/yijunliang/project/opsd/VLMEvalKit
+    MODEL_PATH=/mnt/bn/tns-algo-video-vlm-ruby/yijunliang/project/opsd/Vision-OPD-exp/checkpoints/VOPDexp-video-vb-firstframe-Qwen3-VL-2B-perceptiontest-30step/global_step_30 MODEL_NAME=vb_video_firstframe_step30 bash shell_scripts/mlxq_quickscreen_generic_ruby.sh
+namespace: /user/yliang.26

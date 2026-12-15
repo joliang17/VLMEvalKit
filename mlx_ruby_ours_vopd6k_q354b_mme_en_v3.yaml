@@ -1,0 +1,48 @@
+# 1卡 eval 模板 —— group 665 + public.pool 队列（cluster 17 useast1b B200；668/guarantee 队列
+# 2026-07-20/21 卡死后改用；参考可用 job 37f27502b44f1a3f）。⚠️ 旧版曾误用 cluster 11/gpuv 19
+# (my/gcp 非B200) 已废弃——正确 public.pool 就是 cluster17+gpuv52+useast1b public.pool 队列。
+caption: mme_ours_vopd6k_q354b_mme_en_v3
+# job 类型标签(用户 2026-09-02):eval=Evaluation / training=RLTraining
+jobType: Evaluation
+notifySettings:
+  disableAll: true
+jobDefVersion:
+  entrypointMode: FULL_SCRIPT
+  gitRepo: {}
+  imageMeta:
+    imageSource: vid
+    imageVid: d6lj4vjc77u7t7t31hp0
+  lazyDownloadCode: true
+  name: '[Repo] github.com:VisionOPD/Vision-OPD'
+  resource:
+    arnoldConfig:
+      bytenasVolumes:
+        - accessMode: RW
+          name: tns-algo-video-vlm-ruby
+      clusterId: 17
+      elasticTraining: {}
+      groupIds:
+        - 665
+      keepMins: 15
+      preemptible: false
+      quotaPool: default
+      roles:
+        - cpu: 31
+          gpuv: 52
+          gpu: 1
+          memory: 486400
+          name: worker
+          num: 1
+          ports: 1
+          queueName: compute-543-useast1b-cloudnative-aioci-tns.algo.public.pool.minipod.useast1boci46-guarantee
+    backend: ARNOLD
+jobRunParams:
+  entrypointFullScript: |
+    source /mnt/bn/tns-algo-video-vlm-ruby/yijunliang/miniconda3/etc/profile.d/conda.sh && \
+    conda activate qwen35 && \
+    python -c "import vllm; assert vllm.__version__.startswith('0.18'), vllm.__version__" && \
+    cd /mnt/bn/tns-algo-video-vlm-ruby/yijunliang/project/opsd/VLMEvalKit && \
+    BACKEND=vllm_server MODEL_PATH=/mnt/bn/tns-algo-video-vlm-ruby/yijunliang/project/opsd/Vision-OPD/checkpoints/Vision-OPD-contrast-uniform-Qwen3.5-4B-vopd6k-bs96-64step-fresh/global_step_64 MODEL_NAME=ours_vopd6k_q354b_mme_en \
+    DATASETS=MME-RealWorld GPU_IDS=0 \
+    bash shell_scripts/eval_model_temp0_4096.sh
+namespace: /user/yliang.26
